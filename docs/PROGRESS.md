@@ -42,3 +42,9 @@
 - Built thermal receipt reprint tracking (`POST /api/v1/orders/{id}/receipt/`, marking reprints `is_copy=True`) and WeasyPrint A4 PDF invoice generation (`GET /api/v1/orders/{id}/invoice.pdf`).
 - Built installable offline-first POS PWA in `kbiz-admin` (`/pos`, code-split chunk + `public/sw.js` Service Worker + `idb` IndexedDB catalog/held/pending queues, barcode scanner support, 58mm/80mm thermal print view with COPY stamp, auto-sync on reconnect, zero cost/profit data on device).
 - Verified: 21/21 PostgreSQL tests, `ruff`, `mypy` (83 files), zero-warning OpenAPI schema (`d64c7001e552`), and `kbiz-admin` `api:check`, `eslint`, `tsc`, `vitest`, and Vite build.
+
+## Phase 6 — Poultry & Crop Farm Modules (Completed)
+- Built `apps/poultry`: `FlockBatch`, `FlockDailyRecord`, `FlockBirdEvent`; daily feed usage deducts feed stock (`internal_use`), good eggs collected add to egg stock (`production`) valued at rolling 7-day feed + medication WAC, live bird count = `starting - deaths - sold - removed`, mortality % and batch cost/profit (hidden from Farm Staff).
+- Built `apps/crops`: `Field`, `PlantingCycle`, `CropInputUsage` (deducts input stock via `internal_use`), `CropCycleCost` (labour/direct costs capitalized into cycle WIP, never double-counted as general expense), `CropHarvestRecord` (adds net saleable harvest via `production` movement absorbing unallocated WIP into harvest WAC), yield & cycle profit.
+- Added Poultry & Crop Farm screens to `kbiz-admin` with Farm Staff/Manager/Owner navigation access.
+- Verified: 23/23 PostgreSQL tests, `ruff`, `mypy` (97 files), zero-warning OpenAPI schema, and `kbiz-admin` `api:check`, `eslint`, `tsc`, `vitest`, and production build.
