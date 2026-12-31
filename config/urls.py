@@ -1,0 +1,12 @@
+from django.urls import include, path
+
+from apps.core.views import HealthCheckView
+
+# NOTE: Django's built-in admin is intentionally disabled in all environments.
+urlpatterns = [
+    path("healthz", HealthCheckView.as_view(), name="healthz"),
+    path("api/v1/auth/", include("apps.accounts.urls")),
+    path("api/v1/", include("apps.accounts.staff_urls")),
+    path("api/v1/", include("apps.business_units.urls")),
+    path("api/v1/", include("apps.audit.urls")),
+]
