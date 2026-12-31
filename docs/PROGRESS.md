@@ -23,3 +23,10 @@
   - `kbiz-Backend`: `ruff check`, `mypy` (43 files), `export_openapi.py --check`, `pytest` (8/8 passing on PostgreSQL).
   - `kbiz-web`: `api:check`, `eslint`, `tsc --noEmit`, `vitest`, `react-router build` (SSR).
   - `kbiz-admin`: `api:check`, `eslint`, `tsc --noEmit`, `vitest`, `vite build` (`/pos` code-split into separate chunk).
+
+## Phase 3 — Inventory, Purchases, Pricing & Stock Ledger (Completed)
+- Built `apps/catalog`: `Category`, `Brand`, `Product`, `ProductVariant` (sealed sizes, integer-kobo prices & WAC, wholesale min qty, low-stock threshold/latch), role-safe serializers omitting costs for Cashiers/Farm Staff, audit logging on price updates, and CSV export + dry-run preview + atomic import commit.
+- Built `apps/inventory`: row-locked `StockBalance` (on hand, reserved, available), immutable `StockMovement` (ORM + PostgreSQL trigger), `StockReservation` (deadlock-free deterministic locking, exact-once release, pack deduction), `LowStockAlert` (exact-once per drop latch + email to Owner & unit Managers), `OfflineStockConflict`, UOM conversions (`eggs <-> crates`), and stock reconciliation check.
+- Built `apps/purchasing`: `Supplier`, `Purchase`, `PurchaseLine`, and atomic `POST /api/v1/purchases/{id}/receive/` updating stock and weighted average cost (WAC) in integer kobo.
+- Updated `kbiz-admin`: synced OpenAPI client (`c8aefe548523`), added `AdminShell` with Business Unit Switcher, Catalog & CSV preview/import page, Inventory/Ledger/Alerts/Reconciliation page, and Purchasing page.
+- Verified: 15/15 PostgreSQL tests (including concurrent last-item locking, wholesale boundaries, exact-once reservation release, low-stock latch, cashier cost hiding, CSV preview/import/export, WAC, and reconciliation), `ruff`, `mypy` (64 files), and `kbiz-admin` lint/typecheck/vitest/build.
