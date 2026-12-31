@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.purchasing",
     "apps.sales",
+    "apps.pos",
 ]
 
 MIDDLEWARE = [
@@ -204,6 +205,8 @@ SPECTACULAR_SETTINGS = {
         "StockMovementTypeEnum": "apps.inventory.models.MovementType.choices",
         "ManualMovementTypeEnum": "apps.inventory.models.ManualMovementType.choices",
         "OrderStatusEnum": "apps.sales.models.OrderStatus.choices",
+        "ShiftStatusEnum": "apps.pos.models.ShiftStatus.choices",
+        "PaymentMethodEnum": "apps.sales.models.PaymentMethod.choices",
         "PurchaseStatusEnum": "apps.purchasing.models.PurchaseStatus.choices",
         "ConflictStatusEnum": "apps.inventory.models.ConflictStatus.choices",
         "LoginStatusEnum": [

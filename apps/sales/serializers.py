@@ -267,3 +267,32 @@ class RecordRefundRequestSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=3, max_length=500)
     is_void = serializers.BooleanField(required=False, default=False)
     lines = RecordRefundLineRequestSerializer(many=True, allow_empty=False)
+
+
+class ReceiptLineSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    variant_label = serializers.CharField()
+    sku = serializers.CharField()
+    qty = serializers.CharField()
+    unit_price_kobo = serializers.IntegerField()
+    line_total_kobo = serializers.IntegerField()
+
+
+class ReceiptResponseSerializer(serializers.Serializer):
+    business_name = serializers.CharField()
+    business_unit_name = serializers.CharField()
+    contact_phone = serializers.CharField()
+    physical_address = serializers.CharField()
+    receipt_number = serializers.CharField()
+    is_copy = serializers.BooleanField()
+    print_count = serializers.IntegerField()
+    printed_at = serializers.CharField()
+    customer_name = serializers.CharField()
+    payment_status = serializers.CharField()
+    subtotal_kobo = serializers.IntegerField()
+    discount_kobo = serializers.IntegerField()
+    tax_kobo = serializers.IntegerField()
+    delivery_fee_kobo = serializers.IntegerField(allow_null=True)
+    total_kobo = serializers.IntegerField()
+    footer_note = serializers.CharField()
+    lines = ReceiptLineSerializer(many=True)
