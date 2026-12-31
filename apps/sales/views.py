@@ -4,6 +4,7 @@ from typing import cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Min, Prefetch
+from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status, viewsets
@@ -23,6 +24,11 @@ from apps.accounts.permissions import (
 )
 from apps.catalog.models import Product, ProductVariant
 from apps.core.utils import normalize_nigerian_phone
+from apps.sales.documents import (
+    build_receipt_payload,
+    render_html_to_pdf_bytes,
+    render_invoice_html,
+)
 from apps.sales.models import DeliveryZone, Sale
 from apps.sales.serializers import (
     AdminOrderSerializer,
@@ -30,6 +36,7 @@ from apps.sales.serializers import (
     OrderTransitionRequestSerializer,
     PaymentSerializer,
     PublicOrderSummarySerializer,
+    ReceiptResponseSerializer,
     RecordPaymentRequestSerializer,
     RecordRefundRequestSerializer,
     RefundSerializer,
@@ -321,3 +328,27 @@ class AdminOrderViewSet(viewsets.ReadOnlyModelViewSet):
             is_void=serializer.validated_data["is_void"],
         )
         return Response(RefundSerializer(refund).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=None, responses={200: ReceiptResponseSerializer}, tags=["Orders"])
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="receipt",
+        permission_classes=[IsStaffUser],
+    )
+    def receipt(self, request: Request, pk=None) -> Response:
+        sale = self.get_object()
+        assert_unit_access(cast(User, request.user), sale.business_unit_id)
+        payload = build_receipt_payload(sale, increment_print_count=True)
+        return Response(payload)
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY}, tags=["Orders"])
+    @action(detail=True, methods=["get"], url_path="invoice.pdf")
+    def invoice_pdf(self, request: Request, pk=None) -> HttpResponse:
+        sale = self.get_object()
+        assert_unit_access(cast(User, request.user), sale.business_unit_id)
+        html = render_invoice_html(sale)
+        pdf_bytes = render_html_to_pdf_bytes(html)
+        resp = HttpResponse(pdf_bytes, content_type="application/pdf")
+        resp["Content-Disposition"] = f'inline; filename="{sale.invoice_number}.pdf"'
+        return resp
