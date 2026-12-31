@@ -40,6 +40,9 @@ INSTALLED_APPS = [
     "apps.audit",
     "apps.accounts",
     "apps.business_units",
+    "apps.catalog",
+    "apps.inventory",
+    "apps.purchasing",
 ]
 
 MIDDLEWARE = [
@@ -196,7 +199,10 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
-    "ENUM_NAME_OVERRIDES": {},
+    "ENUM_NAME_OVERRIDES": {
+        "StockMovementTypeEnum": "apps.inventory.models.MovementType.choices",
+        "ManualMovementTypeEnum": "apps.inventory.models.ManualMovementType.choices",
+    },
     "SCHEMA_PATH_PREFIX": r"/api/v1",
 }
 
