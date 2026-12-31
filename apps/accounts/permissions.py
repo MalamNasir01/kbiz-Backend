@@ -58,6 +58,17 @@ class IsStaffUser(BasePermission):
         )
 
 
+class IsPosAccess(BasePermission):
+    """Owner, Manager, or Cashier (Farm Staff and Customers are denied)."""
+
+    def has_permission(self, request, view) -> bool:
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.role in {UserRole.OWNER, UserRole.MANAGER, UserRole.CASHIER}
+        )
+
+
 class IsFarmAccess(BasePermission):
     """Owner, Manager, or Farm Staff (Cashiers and Customers are denied)."""
 

@@ -50,4 +50,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Receipt image must be JPEG, PNG, or WebP.")
         if image.size > max_bytes:
             raise serializers.ValidationError("Receipt image exceeds maximum size of 5 MB.")
+        pil_image = getattr(image, "image", None)
+        if pil_image is not None and getattr(pil_image, "format", None) not in {"JPEG", "PNG", "WEBP"}:
+            raise serializers.ValidationError("Receipt image format must be JPEG, PNG, or WebP.")
         return image

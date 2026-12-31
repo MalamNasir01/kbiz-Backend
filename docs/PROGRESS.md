@@ -54,3 +54,17 @@
 - Built `apps/reports`: `/api/v1/dashboard/` (with previous-period comparison & unit switcher), `/api/v1/reports/{sales|profit|expenses|stock|movements|poultry|crops}/` (JSON, CSV, WeasyPrint PDF), `DailyReport` archive (21:00 WAT cut-off, idempotent email delivery, failure logging, manual resend, late offline POS invalidation -> `updated_needs_regen` + regenerate), `EmailJob` outbox, and Cloud Run Job management commands (`send_daily_report`, `process_email_queue`).
 - Upgraded `kbiz-admin` with Dashboard KPIs & Best Sellers, Operating Expenses screen, and Reports / Daily PDF archive screen.
 - Verified: 26/26 PostgreSQL tests (including Dashboard/CSV/PDF exact match, 20:59:59 vs 21:00:00 WAT cut-off split, retry idempotency, late offline POS invalidation, simulated week stock reconciliation), `ruff`, `mypy` (115 files), and `kbiz-admin` checks & build.
+
+## Phase 8 — Security Review, Full Test Run & Live E2E Verification (Completed)
+- Security audit & hardening:
+  - Added `IsPosAccess` (`Owner`, `Manager`, `Cashier`) so `Farm Staff` are strictly denied POS & receipt endpoints.
+  - Enforced DB-backed lockout (`429`) on `POST /api/v1/auth/2fa/verify/` to prevent TOTP brute force.
+  - Added dedicated `Customer` self-service endpoints (`/api/v1/storefront/my-profile/` with read-only `is_wholesale`, `/api/v1/storefront/my-orders/`).
+  - Enforced unit-access checks on `perform_update` across catalog and finance viewsets; added Pillow format verification on receipt uploads; guarded UUID/date query params against 500 errors.
+  - Verified `python manage.py check --deploy --fail-level WARNING` passes with 0 issues under production settings; verified Django built-in `/admin/` returns 404.
+  - Fixed Express 5 catch-all route in `kbiz-web/server/index.mjs` (`app.use(createRequestHandler({ build }))`) caught by live SSR E2E testing.
+- Completed remaining Admin UI screens (`StaffPage`, `SettingsPage` with no-code Business Unit creation, tax/WhatsApp/delivery zones & Owner TOTP 2FA setup, `AuditLogPage`, and Offline Stock Conflict resolution in `InventoryPage`).
+- Verified full Section 13 test suite:
+  - `kbiz-Backend`: 31/31 PostgreSQL tests (including full simulated week stock reconciliation across all modules, disallowed CORS origin rejection, RBAC boundaries, 2FA lockout, and WeasyPrint PDF generation), `ruff`, `mypy` (116 files), schema `b496aad5e2ed`.
+  - `kbiz-web`: Playwright E2E passing against live SSR server + Django + PostgreSQL (SSR home/shop, Product JSON-LD, wholesale display, guest checkout, `wa.me` link omitting delivery address, order tracking, CORS rejection).
+  - `kbiz-admin`: Playwright E2E passing against live Django + PostgreSQL (owner login, dashboard, Kanban board, dynamic business unit creation, zero-cost POS IndexedDB assertion, offline POS sale + reconnect auto-sync).

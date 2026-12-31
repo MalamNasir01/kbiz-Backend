@@ -157,6 +157,14 @@ class TwoFactorVerifyLoginView(APIView):
 
         code = serializer.validated_data["code"]
         ip_address = extract_client_ip(request)
+        locked, remaining_seconds = is_login_locked(user.email, ip_address)
+        if locked:
+            return Response(
+                {
+                    "detail": f"Too many failed login attempts. Try again in {remaining_seconds} seconds."
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         if not (verify_totp_code(user.totp_secret, code) or consume_recovery_code(user, code)):
             record_failed_login(user.email, ip_address)
             return Response(

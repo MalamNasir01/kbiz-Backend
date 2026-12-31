@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -54,6 +54,11 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         assert_unit_access(cast(User, self.request.user), serializer.validated_data["business_unit"].id)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        unit = serializer.validated_data.get("business_unit", serializer.instance.business_unit)
+        assert_unit_access(cast(User, self.request.user), unit.id)
         serializer.save()
 
 
@@ -115,6 +120,11 @@ class ProductViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         assert_unit_access(cast(User, self.request.user), serializer.validated_data["business_unit"].id)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        unit = serializer.validated_data.get("business_unit", serializer.instance.business_unit)
+        assert_unit_access(cast(User, self.request.user), unit.id)
         serializer.save()
 
 
@@ -200,7 +210,10 @@ class CatalogCsvExportView(APIView):
     @extend_schema(responses={200: str}, tags=["Catalog"])
     def get(self, request: Request) -> HttpResponse:
         unit_param = request.query_params.get("business_unit")
-        unit_uuid = UUID(unit_param) if unit_param else None
+        try:
+            unit_uuid = UUID(unit_param) if unit_param else None
+        except ValueError as exc:
+            raise ValidationError({"business_unit": "Invalid business_unit UUID."}) from exc
         if unit_uuid:
             assert_unit_access(cast(User, request.user), unit_uuid)
         csv_data = export_catalog_csv(cast(User, request.user), unit_uuid)

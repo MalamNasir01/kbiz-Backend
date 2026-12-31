@@ -131,7 +131,10 @@ class StockReconciliationView(APIView):
     )
     def post(self, request: Request) -> Response:
         unit_param = request.query_params.get("business_unit")
-        unit_uuid = UUID(unit_param) if unit_param else None
+        try:
+            unit_uuid = UUID(unit_param) if unit_param else None
+        except ValueError as exc:
+            raise ValidationError({"business_unit": "Invalid business_unit UUID."}) from exc
         if unit_uuid:
             assert_unit_access(cast(User, request.user), unit_uuid)
         result = reconcile_stock(unit_uuid)

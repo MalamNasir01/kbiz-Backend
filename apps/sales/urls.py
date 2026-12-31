@@ -3,6 +3,8 @@ from rest_framework.routers import DefaultRouter
 
 from apps.sales.views import (
     AdminOrderViewSet,
+    CustomerOwnOrdersView,
+    CustomerOwnProfileView,
     DeliveryZoneViewSet,
     PublicDeliveryZoneListView,
     StorefrontCheckoutView,
@@ -30,4 +32,6 @@ urlpatterns = [
     ),
     path("storefront/orders/", StorefrontCheckoutView.as_view(), name="storefront-checkout"),
     path("storefront/orders/track/", StorefrontOrderTrackView.as_view(), name="storefront-track"),
+    path("storefront/my-orders/", CustomerOwnOrdersView.as_view(), name="storefront-my-orders"),
+    path("storefront/my-profile/", CustomerOwnProfileView.as_view(), name="storefront-my-profile"),
 ]
