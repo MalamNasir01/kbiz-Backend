@@ -1,0 +1,251 @@
+from __future__ import annotations
+
+from typing import cast
+from uuid import UUID
+
+from django.db.models import Q
+from django.http import HttpResponse
+from drf_spectacular.utils import extend_schema
+from rest_framework import status, viewsets
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.models import User, UserRole
+from apps.accounts.permissions import (
+    IsOwnerOrManager,
+    IsStaffUser,
+    accessible_unit_ids,
+    assert_unit_access,
+)
+from apps.audit.services import record_audit_event
+from apps.catalog.csv_io import commit_catalog_csv, export_catalog_csv, preview_catalog_csv
+from apps.catalog.models import Brand, Category, Product, ProductVariant
+from apps.catalog.serializers import (
+    BrandSerializer,
+    CategorySerializer,
+    CsvImportCommitResponseSerializer,
+    CsvImportPreviewResponseSerializer,
+    CsvImportRequestSerializer,
+    ProductAdminSerializer,
+    ProductSerializer,
+    ProductVariantAdminSerializer,
+    ProductVariantNoCostSerializer,
+)
+from apps.inventory.models import StockBalance
+
+
+class CategoryViewSet(viewsets.ModelViewSet):
+    queryset = Category.objects.select_related("business_unit").all()
+    serializer_class = CategorySerializer
+    filterset_fields = ["business_unit", "is_active"]
+    search_fields = ["name"]
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [IsStaffUser()]
+        return [IsOwnerOrManager()]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Category.objects.none()
+        return Category.objects.filter(business_unit_id__in=accessible_unit_ids(cast(User, self.request.user)))
+
+    def perform_create(self, serializer):
+        assert_unit_access(cast(User, self.request.user), serializer.validated_data["business_unit"].id)
+        serializer.save()
+
+
+class BrandViewSet(viewsets.ModelViewSet):
+    queryset = Brand.objects.all()
+    serializer_class = BrandSerializer
+    filterset_fields = ["business_unit", "is_active"]
+    search_fields = ["name"]
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [IsStaffUser()]
+        return [IsOwnerOrManager()]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Brand.objects.none()
+        user = cast(User, self.request.user)
+        if user.role == UserRole.OWNER:
+            return Brand.objects.all()
+        return Brand.objects.filter(
+            Q(business_unit_id__in=accessible_unit_ids(user)) | Q(business_unit__isnull=True)
+        )
+
+    def perform_create(self, serializer):
+        unit = serializer.validated_data.get("business_unit")
+        user = cast(User, self.request.user)
+        if unit is not None:
+            assert_unit_access(user, unit.id)
+        elif user.role != UserRole.OWNER:
+            raise PermissionDenied("Only the Owner can create global brands.")
+        serializer.save()
+
+
+class ProductViewSet(viewsets.ModelViewSet):
+    queryset = Product.objects.select_related(
+        "business_unit", "category", "brand"
+    ).prefetch_related("variants__uom", "variants__stock_balance")
+    filterset_fields = ["business_unit", "category", "brand", "colour", "is_published_online", "is_active"]
+    search_fields = ["name", "colour", "variants__sku", "variants__barcode"]
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [IsStaffUser()]
+        return [IsOwnerOrManager()]
+
+    def get_serializer_class(self):
+        user = getattr(self.request, "user", None)
+        if user and getattr(user, "can_view_costs_and_profit", False):
+            return ProductAdminSerializer
+        return ProductSerializer
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Product.objects.none()
+        return self.queryset.filter(
+            business_unit_id__in=accessible_unit_ids(cast(User, self.request.user))
+        )
+
+    def perform_create(self, serializer):
+        assert_unit_access(cast(User, self.request.user), serializer.validated_data["business_unit"].id)
+        serializer.save()
+
+
+class ProductVariantViewSet(viewsets.ModelViewSet):
+    queryset = ProductVariant.objects.select_related(
+        "product", "business_unit", "uom", "stock_balance"
+    )
+    filterset_fields = ["business_unit", "product", "is_active"]
+    search_fields = ["sku", "barcode", "size_label", "product__name"]
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [IsStaffUser()]
+        return [IsOwnerOrManager()]
+
+    def get_serializer_class(self):
+        user = getattr(self.request, "user", None)
+        if user and getattr(user, "can_view_costs_and_profit", False):
+            return ProductVariantAdminSerializer
+        return ProductVariantNoCostSerializer
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return ProductVariant.objects.none()
+        return self.queryset.filter(
+            business_unit_id__in=accessible_unit_ids(cast(User, self.request.user))
+        )
+
+    def perform_create(self, serializer):
+        product = serializer.validated_data["product"]
+        user = cast(User, self.request.user)
+        assert_unit_access(user, product.business_unit_id)
+        variant = serializer.save(business_unit=product.business_unit)
+        StockBalance.objects.get_or_create(
+            variant=variant, defaults={"business_unit": product.business_unit}
+        )
+        record_audit_event(
+            actor=user,
+            action="variant.created",
+            entity_type="ProductVariant",
+            entity_id=variant.id,
+            business_unit_id=variant.business_unit_id,
+            after_data={
+                "sku": variant.sku,
+                "buying_cost_kobo": variant.buying_cost_kobo,
+                "retail_price_kobo": variant.retail_price_kobo,
+                "wholesale_price_kobo": variant.wholesale_price_kobo,
+            },
+        )
+
+    def perform_update(self, serializer):
+        inst = serializer.instance
+        user = cast(User, self.request.user)
+        assert_unit_access(user, inst.business_unit_id)
+        before = {
+            "buying_cost_kobo": inst.buying_cost_kobo,
+            "retail_price_kobo": inst.retail_price_kobo,
+            "wholesale_price_kobo": inst.wholesale_price_kobo,
+            "min_wholesale_qty": str(inst.min_wholesale_qty),
+        }
+        updated = serializer.save()
+        after = {
+            "buying_cost_kobo": updated.buying_cost_kobo,
+            "retail_price_kobo": updated.retail_price_kobo,
+            "wholesale_price_kobo": updated.wholesale_price_kobo,
+            "min_wholesale_qty": str(updated.min_wholesale_qty),
+        }
+        if before != after:
+            record_audit_event(
+                actor=user,
+                action="variant.price_updated",
+                entity_type="ProductVariant",
+                entity_id=updated.id,
+                business_unit_id=updated.business_unit_id,
+                before_data=before,
+                after_data=after,
+            )
+
+
+class CatalogCsvExportView(APIView):
+    permission_classes = [IsOwnerOrManager]
+
+    @extend_schema(responses={200: str}, tags=["Catalog"])
+    def get(self, request: Request) -> HttpResponse:
+        unit_param = request.query_params.get("business_unit")
+        unit_uuid = UUID(unit_param) if unit_param else None
+        if unit_uuid:
+            assert_unit_access(cast(User, request.user), unit_uuid)
+        csv_data = export_catalog_csv(cast(User, request.user), unit_uuid)
+        response = HttpResponse(csv_data, content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="kwargana-catalog.csv"'
+        return response
+
+
+class CatalogCsvPreviewView(APIView):
+    permission_classes = [IsOwnerOrManager]
+
+    @extend_schema(
+        request=CsvImportRequestSerializer,
+        responses={200: CsvImportPreviewResponseSerializer},
+        tags=["Catalog"],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = CsvImportRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = preview_catalog_csv(serializer.validated_data["csv_text"], cast(User, request.user))
+        return Response(result)
+
+
+class CatalogCsvCommitView(APIView):
+    permission_classes = [IsOwnerOrManager]
+
+    @extend_schema(
+        request=CsvImportRequestSerializer,
+        responses={200: CsvImportCommitResponseSerializer},
+        tags=["Catalog"],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = CsvImportRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = cast(User, request.user)
+        result = commit_catalog_csv(serializer.validated_data["csv_text"], user)
+        if result["error_count"] > 0:
+            return Response(result, status=status.HTTP_400_BAD_REQUEST)
+        record_audit_event(
+            actor=user,
+            action="catalog.csv_imported",
+            entity_type="ProductVariant",
+            after_data={
+                "created_count": result["created_count"],
+                "updated_count": result["updated_count"],
+            },
+        )
+        return Response(result)
