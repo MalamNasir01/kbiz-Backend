@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     "apps.pos",
     "apps.poultry",
     "apps.crops",
+    "apps.finance",
+    "apps.reports",
 ]
 
 MIDDLEWARE = [
@@ -210,6 +212,8 @@ SPECTACULAR_SETTINGS = {
         "ShiftStatusEnum": "apps.pos.models.ShiftStatus.choices",
         "FlockStatusEnum": "apps.poultry.models.FlockStatus.choices",
         "CycleStatusEnum": "apps.crops.models.CycleStatus.choices",
+        "DailyReportStatusEnum": "apps.reports.models.DailyReportStatus.choices",
+        "EmailJobStatusEnum": "apps.reports.models.EmailJobStatus.choices",
         "PaymentMethodEnum": "apps.sales.models.PaymentMethod.choices",
         "PurchaseStatusEnum": "apps.purchasing.models.PurchaseStatus.choices",
         "ConflictStatusEnum": "apps.inventory.models.ConflictStatus.choices",

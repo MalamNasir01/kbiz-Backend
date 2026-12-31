@@ -252,6 +252,11 @@ def process_pos_sale(
                     last_sync_at=now
                 )
 
+            if is_offline_sale and offline_occurred_at is not None:
+                from apps.reports.services import mark_affected_daily_reports_stale
+
+                mark_affected_daily_reports_stale(offline_occurred_at)
+
             return PosSaleResult(sale=sale, created=True, conflict_count=conflict_count)
     except IntegrityError:
         existing_race = Sale.objects.filter(client_uuid=client_uuid).get()

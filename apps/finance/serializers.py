@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from django.conf import settings
+from rest_framework import serializers
+
+from apps.finance.models import Expense, ExpenseCategory
+
+
+class ExpenseCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ExpenseCategory
+        fields = ["id", "business_unit", "name", "is_active"]
+        read_only_fields = ["id"]
+
+
+class ExpenseSerializer(serializers.ModelSerializer):
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    business_unit_name = serializers.CharField(source="business_unit.name", read_only=True)
+
+    class Meta:
+        model = Expense
+        fields = [
+            "id",
+            "business_unit",
+            "business_unit_name",
+            "category",
+            "category_name",
+            "amount_kobo",
+            "expense_date",
+            "note",
+            "receipt_image",
+            "receipt_url",
+            "created_by",
+            "created_at",
+        ]
+        read_only_fields = ["id", "category_name", "business_unit_name", "created_by", "created_at"]
+
+    def validate_amount_kobo(self, value: int) -> int:
+        if value < 0:
+            raise serializers.ValidationError("Expense amount cannot be negative.")
+        return value
+
+    def validate_receipt_image(self, image):
+        if image is None:
+            return image
+        allowed = getattr(settings, "ALLOWED_IMAGE_CONTENT_TYPES", {"image/jpeg", "image/png", "image/webp"})
+        max_bytes = getattr(settings, "MAX_IMAGE_UPLOAD_BYTES", 5 * 1024 * 1024)
+        content_type = getattr(image, "content_type", "")
+        if content_type and content_type not in allowed:
+            raise serializers.ValidationError("Receipt image must be JPEG, PNG, or WebP.")
+        if image.size > max_bytes:
+            raise serializers.ValidationError("Receipt image exceeds maximum size of 5 MB.")
+        return image

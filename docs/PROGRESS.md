@@ -48,3 +48,9 @@
 - Built `apps/crops`: `Field`, `PlantingCycle`, `CropInputUsage` (deducts input stock via `internal_use`), `CropCycleCost` (labour/direct costs capitalized into cycle WIP, never double-counted as general expense), `CropHarvestRecord` (adds net saleable harvest via `production` movement absorbing unallocated WIP into harvest WAC), yield & cycle profit.
 - Added Poultry & Crop Farm screens to `kbiz-admin` with Farm Staff/Manager/Owner navigation access.
 - Verified: 23/23 PostgreSQL tests, `ruff`, `mypy` (97 files), zero-warning OpenAPI schema, and `kbiz-admin` `api:check`, `eslint`, `tsc`, `vitest`, and production build.
+
+## Phase 7 — Expenses, Dashboard, Reports & Daily PDF (Completed)
+- Built `apps/finance`: `ExpenseCategory`, `Expense` (with strict receipt image type & size validation), and single-source-of-truth P&L engine (`compute_period_metrics`) enforcing zero double counting of stock purchases/farm WIP, refund COGS retention on unreturned items, inventory shrinkage losses, and exact `Africa/Lagos` `[start, end)` window boundaries.
+- Built `apps/reports`: `/api/v1/dashboard/` (with previous-period comparison & unit switcher), `/api/v1/reports/{sales|profit|expenses|stock|movements|poultry|crops}/` (JSON, CSV, WeasyPrint PDF), `DailyReport` archive (21:00 WAT cut-off, idempotent email delivery, failure logging, manual resend, late offline POS invalidation -> `updated_needs_regen` + regenerate), `EmailJob` outbox, and Cloud Run Job management commands (`send_daily_report`, `process_email_queue`).
+- Upgraded `kbiz-admin` with Dashboard KPIs & Best Sellers, Operating Expenses screen, and Reports / Daily PDF archive screen.
+- Verified: 26/26 PostgreSQL tests (including Dashboard/CSV/PDF exact match, 20:59:59 vs 21:00:00 WAT cut-off split, retry idempotency, late offline POS invalidation, simulated week stock reconciliation), `ruff`, `mypy` (115 files), and `kbiz-admin` checks & build.
