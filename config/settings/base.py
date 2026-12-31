@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.catalog",
     "apps.inventory",
     "apps.purchasing",
+    "apps.sales",
 ]
 
 MIDDLEWARE = [
@@ -202,6 +203,15 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "StockMovementTypeEnum": "apps.inventory.models.MovementType.choices",
         "ManualMovementTypeEnum": "apps.inventory.models.ManualMovementType.choices",
+        "OrderStatusEnum": "apps.sales.models.OrderStatus.choices",
+        "PurchaseStatusEnum": "apps.purchasing.models.PurchaseStatus.choices",
+        "ConflictStatusEnum": "apps.inventory.models.ConflictStatus.choices",
+        "LoginStatusEnum": [
+            ("authenticated", "authenticated"),
+            ("2fa_required", "2fa_required"),
+            ("2fa_setup_required", "2fa_setup_required"),
+        ],
+        "CsvRowStatusEnum": [("valid", "valid"), ("error", "error")],
     },
     "SCHEMA_PATH_PREFIX": r"/api/v1",
 }
