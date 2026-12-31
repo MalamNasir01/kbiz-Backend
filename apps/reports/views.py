@@ -44,7 +44,10 @@ def _resolve_units_and_window(request: Request):
     user = cast(User, request.user)
     unit_param = request.query_params.get("business_unit")
     if unit_param and unit_param != "all":
-        uid = UUID(unit_param)
+        try:
+            uid = UUID(unit_param)
+        except ValueError as exc:
+            raise ValidationError({"business_unit": "Invalid business_unit UUID."}) from exc
         assert_unit_access(user, uid)
         unit_ids = {uid}
     else:
@@ -53,8 +56,11 @@ def _resolve_units_and_window(request: Request):
     range_name = request.query_params.get("range", "today")
     raw_from = request.query_params.get("from")
     raw_to = request.query_params.get("to")
-    d_from = date.fromisoformat(raw_from) if raw_from else None
-    d_to = date.fromisoformat(raw_to) if raw_to else None
+    try:
+        d_from = date.fromisoformat(raw_from) if raw_from else None
+        d_to = date.fromisoformat(raw_to) if raw_to else None
+    except ValueError as exc:
+        raise ValidationError({"detail": "Invalid date format; expected YYYY-MM-DD."}) from exc
     start_dt, end_dt, prev_start, prev_end = resolve_period_window(
         range_name, date_from=d_from, date_to=d_to
     )

@@ -70,3 +70,9 @@ class ExpenseViewSet(viewsets.ModelViewSet):
             business_unit_id=unit.id,
             after_data={"amount_kobo": exp.amount_kobo, "category": exp.category.name},
         )
+
+    def perform_update(self, serializer):
+        user = cast(User, self.request.user)
+        unit = serializer.validated_data.get("business_unit", serializer.instance.business_unit)
+        assert_unit_access(user, unit.id)
+        serializer.save()

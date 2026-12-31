@@ -14,14 +14,17 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts.models import CustomerProfile, User
 from apps.accounts.permissions import (
+    IsCustomer,
     IsOwner,
     IsOwnerOrManager,
+    IsPosAccess,
     IsStaffUser,
     accessible_unit_ids,
     assert_unit_access,
 )
+from apps.accounts.serializers import CustomerSelfProfileSerializer
 from apps.catalog.models import Product, ProductVariant
 from apps.core.utils import normalize_nigerian_phone
 from apps.sales.documents import (
@@ -224,6 +227,56 @@ class StorefrontOrderTrackView(APIView):
         return Response(PublicOrderSummarySerializer(sale).data)
 
 
+class CustomerOwnOrdersView(generics.ListAPIView):
+    permission_classes = [IsCustomer]
+    serializer_class = PublicOrderSummarySerializer
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Sale.objects.none()
+        user = cast(User, self.request.user)
+        profile = getattr(user, "customer_profile", None)
+        if not profile:
+            return Sale.objects.none()
+        return (
+            Sale.objects.select_related("business_unit")
+            .prefetch_related("lines")
+            .filter(customer=profile)
+            .order_by("-created_at")
+        )
+
+
+class CustomerOwnProfileView(APIView):
+    permission_classes = [IsCustomer]
+
+    def _get_or_create_profile(self, user: User) -> CustomerProfile:
+        profile, _ = CustomerProfile.objects.get_or_create(
+            user=user,
+            defaults={
+                "full_name": user.full_name or user.email,
+                "phone_e164": user.phone_e164 or "+2348000000000",
+            },
+        )
+        return profile
+
+    @extend_schema(responses={200: CustomerSelfProfileSerializer}, tags=["Storefront"])
+    def get(self, request: Request) -> Response:
+        profile = self._get_or_create_profile(cast(User, request.user))
+        return Response(CustomerSelfProfileSerializer(profile).data)
+
+    @extend_schema(
+        request=CustomerSelfProfileSerializer,
+        responses={200: CustomerSelfProfileSerializer},
+        tags=["Storefront"],
+    )
+    def patch(self, request: Request) -> Response:
+        profile = self._get_or_create_profile(cast(User, request.user))
+        serializer = CustomerSelfProfileSerializer(profile, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+
 class AdminOrderViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Sale.objects.select_related("business_unit", "customer").prefetch_related(
         "lines", "payments", "refunds__lines"
@@ -334,7 +387,7 @@ class AdminOrderViewSet(viewsets.ReadOnlyModelViewSet):
         detail=True,
         methods=["post"],
         url_path="receipt",
-        permission_classes=[IsStaffUser],
+        permission_classes=[IsPosAccess],
     )
     def receipt(self, request: Request, pk=None) -> Response:
         sale = self.get_object()

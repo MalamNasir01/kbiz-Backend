@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 from apps.accounts.models import User, UserBusinessUnitMembership, UserRole
 from apps.accounts.permissions import (
     IsOwnerOrManager,
-    IsStaffUser,
+    IsPosAccess,
     accessible_unit_ids,
     assert_unit_access,
 )
@@ -60,7 +60,7 @@ class PosBootstrapView(APIView):
     is ever stored in the browser's IndexedDB.
     """
 
-    permission_classes = [IsStaffUser]
+    permission_classes = [IsPosAccess]
 
     @extend_schema(responses={200: PosBootstrapResponseSerializer}, tags=["POS"])
     def get(self, request: Request) -> Response:
@@ -127,7 +127,7 @@ class PosDeviceViewSet(viewsets.ModelViewSet):
 class PosShiftViewSet(viewsets.ModelViewSet):
     queryset = PosShift.objects.select_related("cashier", "business_unit", "device").all()
     serializer_class = PosShiftSerializer
-    permission_classes = [IsStaffUser]
+    permission_classes = [IsPosAccess]
     filterset_fields = ["business_unit", "status"]
     http_method_names = ["get", "post", "head", "options"]
 
@@ -174,7 +174,7 @@ class PosShiftViewSet(viewsets.ModelViewSet):
 class PosHeldSaleViewSet(viewsets.ModelViewSet):
     queryset = PosHeldSale.objects.all()
     serializer_class = PosHeldSaleSerializer
-    permission_classes = [IsStaffUser]
+    permission_classes = [IsPosAccess]
     filterset_fields = ["business_unit"]
 
     def get_queryset(self):
@@ -193,7 +193,7 @@ class PosHeldSaleViewSet(viewsets.ModelViewSet):
 
 
 class PosSaleCreateView(APIView):
-    permission_classes = [IsStaffUser]
+    permission_classes = [IsPosAccess]
 
     @extend_schema(
         request=PosSaleRequestSerializer,
@@ -232,7 +232,7 @@ class PosSaleCreateView(APIView):
 
 
 class PosOfflineSyncView(APIView):
-    permission_classes = [IsStaffUser]
+    permission_classes = [IsPosAccess]
 
     @extend_schema(
         request=PosSyncBatchRequestSerializer,

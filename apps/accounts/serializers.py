@@ -172,6 +172,29 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(exc.messages[0]) from exc
 
 
+class CustomerSelfProfileSerializer(serializers.ModelSerializer):
+    """Self-service profile for Customer role; is_wholesale is strictly read-only."""
+
+    class Meta:
+        model = CustomerProfile
+        fields = [
+            "id",
+            "full_name",
+            "phone_e164",
+            "is_wholesale",
+            "default_address",
+            "state",
+            "area_landmark",
+        ]
+        read_only_fields = ["id", "is_wholesale"]
+
+    def validate_phone_e164(self, value: str) -> str:
+        try:
+            return normalize_nigerian_phone(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0]) from exc
+
+
 class StatusMessageSerializer(serializers.Serializer):
     status = serializers.CharField()
     detail = serializers.CharField(required=False)
