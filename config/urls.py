@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.conf.urls.static import static
 from django.urls import include, path
 
 from apps.core.views import HealthCheckView
@@ -18,4 +20,6 @@ urlpatterns = [
     path("api/v1/", include("apps.finance.urls")),
     path("api/v1/", include("apps.reports.urls")),
     path("api/v1/", include("apps.audit.urls")),
+    # Local development only (empty unless DEBUG); production serves photos from Cloud Storage
+    *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
 ]
