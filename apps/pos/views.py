@@ -103,7 +103,9 @@ class PosBootstrapView(APIView):
             cashier=user, business_unit_id__in=unit_ids, status=ShiftStatus.OPEN
         )
         variants = (
-            ProductVariant.objects.select_related("product", "uom", "stock_balance")
+            ProductVariant.objects.select_related(
+                "product", "product__category", "uom", "stock_balance"
+            )
             .filter(business_unit_id__in=unit_ids, is_active=True, product__is_active=True)
             .order_by("product__name", "size_label")
         )

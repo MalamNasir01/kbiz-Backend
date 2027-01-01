@@ -109,6 +109,15 @@ class ManualStockAdjustmentSerializer(serializers.Serializer):
         return attrs
 
 
+class RestockSerializer(serializers.Serializer):
+    variant = serializers.UUIDField()
+    quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    unit_cost_kobo = serializers.IntegerField(
+        min_value=0, required=False, allow_null=True, help_text="Leave out to keep the present cost."
+    )
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
 class LowStockAlertSerializer(serializers.ModelSerializer):
     sku = serializers.CharField(source="variant.sku", read_only=True)
     product_name = serializers.CharField(source="variant.product.name", read_only=True)

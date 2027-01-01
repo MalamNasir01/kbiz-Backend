@@ -23,6 +23,7 @@ from apps.catalog.models import ProductVariant
 from apps.inventory.models import (
     ConflictStatus,
     LowStockAlert,
+    MovementType,
     OfflineStockConflict,
     StockBalance,
     StockMovement,
@@ -33,6 +34,7 @@ from apps.inventory.serializers import (
     OfflineStockConflictSerializer,
     ReconciliationResponseSerializer,
     ResolveConflictSerializer,
+    RestockSerializer,
     StockBalanceAdminSerializer,
     StockBalanceNoCostSerializer,
     StockMovementAdminSerializer,
@@ -116,6 +118,47 @@ class ManualStockAdjustmentView(APIView):
                 "sku": variant.sku,
                 "qty_delta": str(movement.qty_delta),
                 "reason": movement.reason,
+            },
+        )
+        return Response(StockMovementAdminSerializer(movement).data, status=status.HTTP_201_CREATED)
+
+
+class RestockView(APIView):
+    permission_classes = [IsOwnerOrManager]
+
+    @extend_schema(
+        request=RestockSerializer, responses={201: StockMovementAdminSerializer}, tags=["Inventory"]
+    )
+    def post(self, request: Request) -> Response:
+        """New goods have arrived: add them to stock and average in what they cost."""
+        serializer = RestockSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user = cast(User, request.user)
+        variant = ProductVariant.objects.filter(id=data["variant"]).first()
+        if not variant:
+            raise ValidationError({"variant": "Product size not found."})
+        assert_unit_access(user, variant.business_unit_id)
+        movement = record_stock_movement(
+            variant_id=variant.id,
+            movement_type=MovementType.PURCHASE,
+            qty_delta=data["quantity"],
+            unit_cost_kobo=data.get("unit_cost_kobo"),
+            reason=data["note"] or "New stock",
+            source_type="restock",
+            actor=user,
+            update_wac=True,
+        )
+        record_audit_event(
+            actor=user,
+            action="stock.restocked",
+            entity_type="StockMovement",
+            entity_id=movement.id,
+            business_unit_id=variant.business_unit_id,
+            after_data={
+                "sku": variant.sku,
+                "quantity": str(movement.qty_delta),
+                "unit_cost_kobo": movement.unit_cost_kobo,
             },
         )
         return Response(StockMovementAdminSerializer(movement).data, status=status.HTTP_201_CREATED)

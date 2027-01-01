@@ -101,7 +101,7 @@ def compute_period_metrics(
                 sl.sku_snapshot,
                 {
                     "sku": sl.sku_snapshot,
-                    "product_name": sl.product_name_snapshot,
+                    "product_name": f"{sl.product_name_snapshot} {sl.variant_label_snapshot}".strip(),
                     "qty_sold": Decimal("0.000"),
                     "revenue_kobo": 0,
                 },
@@ -168,10 +168,14 @@ def compute_period_metrics(
     # Current stock value & low stock count across selected units
     stock_value_kobo = 0
     low_stock_count = 0
-    for bal in StockBalance.objects.select_related("variant").filter(business_unit_id__in=unit_ids):
+    for bal in StockBalance.objects.select_related("variant__product").filter(
+        business_unit_id__in=unit_ids
+    ):
         stock_value_kobo += multiply_kobo(bal.variant.buying_cost_kobo, max(bal.on_hand_qty, Decimal("0")))
+        # Without a warning level (0), a size still counts once none are left
         if (
-            bal.variant.low_stock_threshold > Decimal("0")
+            bal.variant.is_active
+            and bal.variant.product.is_active
             and bal.available_qty <= bal.variant.low_stock_threshold
         ):
             low_stock_count += 1

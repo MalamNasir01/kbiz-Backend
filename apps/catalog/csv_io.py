@@ -208,10 +208,10 @@ def commit_catalog_csv(csv_text: str, user: User) -> dict[str, Any]:
         for row in preview["rows"]:
             p = row["parsed"]
             unit = units_by_slug[p["business_unit_slug"]]
-            category, _ = Category.objects.get_or_create(
-                business_unit=unit,
-                name=p["category_name"],
-            )
+            # The same name can now be used under two main categories, so take the first
+            category = Category.objects.filter(
+                business_unit=unit, name=p["category_name"]
+            ).first() or Category.objects.create(business_unit=unit, name=p["category_name"])
             brand = None
             if p["brand_name"]:
                 brand, _ = Brand.objects.get_or_create(

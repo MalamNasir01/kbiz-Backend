@@ -5,6 +5,7 @@ from typing import Any
 
 from rest_framework import serializers
 
+from apps.business_units.models import BusinessUnit, UnitOfMeasure
 from apps.catalog.models import Brand, Category, Product, ProductVariant
 from apps.catalog.pricing import stock_state_label
 
@@ -14,6 +15,29 @@ class CategorySerializer(serializers.ModelSerializer):
         model = Category
         fields = ["id", "business_unit", "name", "slug", "parent", "sort_order", "is_active"]
         read_only_fields = ["id"]
+        # The slug is made from the name, so the model keeps it unique
+        extra_kwargs = {"slug": {"required": False}}
+        validators: list = []
+
+    def validate(self, attrs):
+        unit = attrs.get("business_unit") or getattr(self.instance, "business_unit", None)
+        parent = attrs["parent"] if "parent" in attrs else getattr(self.instance, "parent", None)
+        name = attrs.get("name", getattr(self.instance, "name", ""))
+        others = Category.objects.filter(business_unit=unit)
+        if self.instance:
+            others = others.exclude(pk=self.instance.pk)
+        if parent is not None:
+            if parent.business_unit_id != unit.id:
+                raise serializers.ValidationError({"parent": "Choose a category from the same business."})
+            if parent.parent_id or (self.instance and self.instance.children.exists()):
+                raise serializers.ValidationError({"parent": "A sub-category cannot hold another one."})
+            if self.instance and parent.pk == self.instance.pk:
+                raise serializers.ValidationError({"parent": "A category cannot sit inside itself."})
+        if others.filter(parent=parent, name__iexact=name).exists():
+            raise serializers.ValidationError({"name": f"You already have a category called {name}."})
+        if attrs.get("slug") and others.filter(slug=attrs["slug"]).exists():
+            raise serializers.ValidationError({"slug": "Another category already uses this."})
+        return attrs
 
 
 class BrandSerializer(serializers.ModelSerializer):
@@ -27,6 +51,8 @@ class ProductVariantNoCostSerializer(serializers.ModelSerializer):
     """Safe serializer for Cashiers, Farm Staff, and Storefront — physically omits buying_cost_kobo."""
 
     product_name = serializers.CharField(source="product.name", read_only=True)
+    category_name = serializers.CharField(source="product.category.name", read_only=True)
+    colour = serializers.CharField(source="product.colour", read_only=True)
     uom_code = serializers.CharField(source="uom.code", read_only=True)
     uom_allow_decimal = serializers.BooleanField(source="uom.allow_decimal", read_only=True)
     on_hand_qty = serializers.SerializerMethodField()
@@ -40,6 +66,8 @@ class ProductVariantNoCostSerializer(serializers.ModelSerializer):
             "id",
             "product",
             "product_name",
+            "category_name",
+            "colour",
             "business_unit",
             "sku",
             "barcode",
@@ -165,6 +193,51 @@ class ProductSerializer(serializers.ModelSerializer):
 
 class ProductAdminSerializer(ProductSerializer):
     variants = ProductVariantAdminSerializer(many=True, read_only=True)
+
+
+class NewSizeSerializer(serializers.Serializer):
+    size_label = serializers.CharField(max_length=64, allow_blank=True, default="")
+    quantity = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0"), default=Decimal("0")
+    )
+    retail_price_kobo = serializers.IntegerField(min_value=1)
+    wholesale_price_kobo = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    min_wholesale_qty = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("1"), default=Decimal("1")
+    )
+    buying_cost_kobo = serializers.IntegerField(min_value=0, default=0)
+    low_stock_threshold = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0"), default=Decimal("0")
+    )
+
+
+class NewProductSerializer(serializers.Serializer):
+    """A product with its sizes, prices and opening stock, saved together or not at all."""
+
+    business_unit = serializers.PrimaryKeyRelatedField(queryset=BusinessUnit.objects.filter(is_active=True))
+    category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all())
+    name = serializers.CharField(max_length=180)
+    colour = serializers.CharField(max_length=64, allow_blank=True, default="")
+    description = serializers.CharField(allow_blank=True, default="")
+    is_published_online = serializers.BooleanField(default=True)
+    uom_code = serializers.CharField(default="tin")
+    sizes = NewSizeSerializer(many=True, allow_empty=False)
+
+    def validate(self, attrs):
+        if attrs["category"].business_unit_id != attrs["business_unit"].id:
+            raise serializers.ValidationError({"category": "Choose a category from this business."})
+        uom = UnitOfMeasure.objects.filter(
+            code=attrs.pop("uom_code"), business_unit__isnull=True, is_active=True
+        ).first()
+        if uom is None:
+            raise serializers.ValidationError({"uom_code": "Unknown unit."})
+        attrs["uom"] = uom
+        labels = [size["size_label"].strip().lower() for size in attrs["sizes"]]
+        if len(set(labels)) != len(labels):
+            raise serializers.ValidationError({"sizes": "Each size can only be listed once."})
+        if not uom.allow_decimal and any(size["quantity"] % 1 for size in attrs["sizes"]):
+            raise serializers.ValidationError({"sizes": "Quantities must be whole numbers."})
+        return attrs
 
 
 class ProductPhotoUploadSerializer(serializers.Serializer):
