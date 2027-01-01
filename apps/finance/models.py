@@ -3,10 +3,15 @@ from __future__ import annotations
 import uuid
 
 from django.conf import settings
+from django.core.files.storage import Storage, storages
 from django.db import models
 from django.utils import timezone
 
 from apps.business_units.models import BusinessUnit
+
+
+def private_storage() -> Storage:
+    return storages["private"]
 
 
 class ExpenseCategory(models.Model):
@@ -45,7 +50,9 @@ class Expense(models.Model):
     amount_kobo = models.BigIntegerField()
     expense_date = models.DateField(default=timezone.localdate, db_index=True)
     note = models.TextField(blank=True, default="")
-    receipt_image = models.ImageField(upload_to="expense_receipts/%Y/%m/", null=True, blank=True)
+    receipt_image = models.ImageField(
+        upload_to="expense_receipts/%Y/%m/", storage=private_storage, null=True, blank=True
+    )
     receipt_url = models.URLField(max_length=500, blank=True, default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

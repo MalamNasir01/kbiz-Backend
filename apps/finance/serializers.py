@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import uuid
+
 from django.conf import settings
 from rest_framework import serializers
+from rest_framework.reverse import reverse
 
 from apps.finance.models import Expense, ExpenseCategory
+
+RECEIPT_SUFFIXES = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 
 
 class ExpenseCategorySerializer(serializers.ModelSerializer):
@@ -13,9 +18,24 @@ class ExpenseCategorySerializer(serializers.ModelSerializer):
         read_only_fields = ["id"]
 
 
+class PrivateReceiptField(serializers.ImageField):
+    """Accepts an upload, and answers with the address of the view that checks who is asking."""
+
+    def to_representation(self, value) -> str | None:
+        if not value:
+            return None
+        return reverse(
+            "expense-receipt",
+            kwargs={"pk": value.instance.pk},
+            request=self.context.get("request"),
+        )
+
+
 class ExpenseSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True)
     business_unit_name = serializers.CharField(source="business_unit.name", read_only=True)
+
+    receipt_image = PrivateReceiptField(required=False, allow_null=True)
 
     class Meta:
         model = Expense
@@ -53,4 +73,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
         pil_image = getattr(image, "image", None)
         if pil_image is not None and getattr(pil_image, "format", None) not in {"JPEG", "PNG", "WEBP"}:
             raise serializers.ValidationError("Receipt image format must be JPEG, PNG, or WebP.")
+        # Keep nothing from the sender's file name, and let the ending match the real format
+        suffix = RECEIPT_SUFFIXES[pil_image.format] if pil_image is not None else ".jpg"
+        image.name = f"{uuid.uuid4().hex}{suffix}"
         return image

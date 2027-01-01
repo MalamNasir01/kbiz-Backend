@@ -14,6 +14,7 @@ htmlcov/
 # Django / Local
 .env
 media/
+private_media/
 staticfiles/
 *.log
 db.sqlite3

@@ -34,6 +34,13 @@ if os.environ.get("USE_GCS_STORAGE", "false").lower() == "true":
                 "querystring_auth": False,
             },
         },
+        "private": {
+            "BACKEND": "storages.backends.gcloud.GoogleCloudStorage",
+            "OPTIONS": {
+                "bucket_name": os.environ["GCS_PRIVATE_BUCKET"],
+                "default_acl": None,
+            },
+        },
         "staticfiles": {
             "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
         },

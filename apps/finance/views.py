@@ -3,8 +3,13 @@ from __future__ import annotations
 from typing import cast
 
 from django.db.models import Q
+from django.http import FileResponse
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.request import Request
 
 from apps.accounts.models import User, UserRole
 from apps.accounts.permissions import (
@@ -76,3 +81,18 @@ class ExpenseViewSet(viewsets.ModelViewSet):
         unit = serializer.validated_data.get("business_unit", serializer.instance.business_unit)
         assert_unit_access(user, unit.id)
         serializer.save()
+
+    @extend_schema(responses={(200, "image/*"): OpenApiTypes.BINARY}, tags=["Finance"])
+    @action(detail=True, methods=["get"], url_path="receipt")
+    def receipt(self, request: Request, pk=None) -> FileResponse:
+        """Send the receipt picture to an owner, or a manager of that business unit."""
+        expense = self.get_object()
+        if not expense.receipt_image:
+            raise NotFound("This expense has no receipt picture.")
+        try:
+            picture = expense.receipt_image.open("rb")
+        except FileNotFoundError as exc:
+            raise NotFound("The receipt picture is missing from storage.") from exc
+        response = FileResponse(picture, filename=expense.receipt_image.name.rsplit("/", 1)[-1])
+        response["Cache-Control"] = "private, no-store"
+        return response
