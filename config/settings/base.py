@@ -84,14 +84,17 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+_pg_host = os.environ.get("POSTGRES_HOST", "localhost")
+_pg_port = "" if _pg_host.startswith("/") else os.environ.get("POSTGRES_PORT", "5432")
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("POSTGRES_DB", "kbiz"),
         "USER": os.environ.get("POSTGRES_USER", "kbiz"),
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "kbiz_local_dev"),
-        "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
-        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "HOST": _pg_host,
+        "PORT": _pg_port,
         "CONN_MAX_AGE": int(os.environ.get("DB_CONN_MAX_AGE", "60")),
         "OPTIONS": {
             "connect_timeout": 10,

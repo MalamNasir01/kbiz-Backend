@@ -1,42 +1,72 @@
-# Kwargana Biz Enterprise — Backend API (`kbiz-Backend`)
+# Kwargana Biz Enterprise — Backend (`kbiz-Backend`)
 
-Single source of truth API, business rules, stock ledger, PDF engine, and GCP deployment scripts for Kwargana Biz Enterprise.
+Single source of truth API, business rules, immutable stock ledger, PDF generator, OpenAPI contract, and GCP deployment scripts for Kwargana Biz Enterprise (Nigeria, NGN integer kobo, `Africa/Lagos`).
+
+- **Website repository:** https://github.com/MalamNasir01/kbiz-web
+- **Admin + POS repository:** https://github.com/MalamNasir01/kbiz-admin
 
 ## Stack
-- Python 3.13, Django 5.2 LTS, Django REST Framework
-- PostgreSQL 16 (Docker Compose locally, Cloud SQL in GCP)
-- OpenAPI 3 contract via `drf-spectacular` (`openapi/schema.yaml`)
-- WeasyPrint for A4 invoices and daily PDF reports
-- Mailpit in Docker Compose for local email testing (`http://localhost:8025`)
-- Django's built-in admin is intentionally disabled in all environments.
 
-## Quick Start (Local)
+- Python 3.13, Django 5.2 LTS (`django.contrib.admin` disabled), Django REST Framework
+- PostgreSQL 16 (with immutable triggers on `inventory_stockmovement` and `audit_auditlog`)
+- OpenAPI 3 schema via `drf-spectacular` (committed at `openapi/schema.yaml`)
+- WeasyPrint for A4 PDF invoices and 21:00 WAT Daily PDF Reports (with Noto/DejaVu `₦` glyph support)
+- pytest, Ruff, mypy
 
+## Quick Start (Local Development)
+
+### Option A: Docker Compose (API + PostgreSQL + Mailpit email inbox)
 ```bash
 cp .env.example .env
-docker compose up -d postgres mailpit
+docker compose up --build
+```
+- API: http://localhost:8000/healthz
+- Mailpit inbox (password resets, low-stock alerts, daily PDF emails): http://localhost:8025
 
+### Option B: Local Python Virtualenv + Local PostgreSQL
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
+cp .env.example .env
 
-python manage.py migrate
-python manage.py seed_business_units
-python manage.py create_owner --email owner@example.com --full-name "Business Owner"
-python manage.py runserver
+# Run migrations and seed default units (Paint Shop, Poultry, Crop Farm) & UOMs
+DJANGO_SETTINGS_MODULE=config.settings.local python manage.py migrate
+DJANGO_SETTINGS_MODULE=config.settings.local python manage.py seed_business_units
+
+# Create the first Owner account (no default passwords are ever shipped)
+DJANGO_SETTINGS_MODULE=config.settings.local python manage.py create_owner
+
+# Start the API server
+DJANGO_SETTINGS_MODULE=config.settings.local python manage.py runserver 127.0.0.1:8000
 ```
 
-## Quality Checks & OpenAPI Contract
+## Testing, Linting & Schema Contract
 
 ```bash
+# Lint & static type checking
 ruff check .
 mypy apps config
-pytest
-python scripts/export_openapi.py --check
-```
 
-To regenerate the OpenAPI schema after API changes:
+# Full PostgreSQL test suite (requires running PostgreSQL)
+pytest tests/ -v
 
-```bash
+# Regenerate / verify committed OpenAPI schema
 python scripts/export_openapi.py
+python scripts/export_openapi.py --check
+
+# Django production security check
+DJANGO_SETTINGS_MODULE=config.settings.production \
+DJANGO_SECRET_KEY=verify-only-placeholder-key-at-least-50-characters-long \
+DJANGO_ALLOWED_HOSTS=api.example.com \
+CORS_ALLOWED_ORIGINS=https://www.example.com,https://admin.example.com \
+CSRF_TRUSTED_ORIGINS=https://www.example.com,https://admin.example.com \
+python manage.py check --deploy --fail-level WARNING
 ```
+
+## Documentation & Operations
+
+- [Architecture Notes](docs/ARCHITECTURE.md)
+- [GCP Deployment, Rollback & Database Recovery Guide](docs/DEPLOYMENT.md)
+- [Plain-Language Owner & Cashier User Guide](docs/USER_GUIDE.md)
+- [Build Progress & Decisions Log](docs/PROGRESS.md)

@@ -20,11 +20,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY pyproject.toml ./
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir .
-
 COPY . .
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir . \
+    && mkdir -p /app/staticfiles /app/media
 
 RUN adduser --disabled-password --gecos "" appuser \
     && chown -R appuser:appuser /app

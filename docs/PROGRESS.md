@@ -68,3 +68,18 @@
   - `kbiz-Backend`: 31/31 PostgreSQL tests (including full simulated week stock reconciliation across all modules, disallowed CORS origin rejection, RBAC boundaries, 2FA lockout, and WeasyPrint PDF generation), `ruff`, `mypy` (116 files), schema `b496aad5e2ed`.
   - `kbiz-web`: Playwright E2E passing against live SSR server + Django + PostgreSQL (SSR home/shop, Product JSON-LD, wholesale display, guest checkout, `wa.me` link omitting delivery address, order tracking, CORS rejection).
   - `kbiz-admin`: Playwright E2E passing against live Django + PostgreSQL (owner login, dashboard, Kanban board, dynamic business unit creation, zero-cost POS IndexedDB assertion, offline POS sale + reconnect auto-sync).
+
+## Phase 9 — GCP Pilot Deployment (`propabridge-prod` / `studio-6084005125-75144`) (Completed)
+- Provisioned isolated `kbiz-*` resources in `europe-west1` (low-cost pilot Option A):
+  - Artifact Registry `kbiz-docker` (with 5-image cleanup policy)
+  - Cloud SQL PostgreSQL 16 `kbiz-pg` (`--edition=ENTERPRISE`, `db-f1-micro`, 10 GB SSD, daily backups at `02:00 WAT`, 7-day PITR, deletion protection)
+  - Cloud Storage `kbiz-public-media-480235407496` & `kbiz-private-docs-480235407496`
+  - Secret Manager (`kbiz-django-secret-key`, `kbiz-db-password`, `kbiz-email-host-password`)
+  - 6 least-privilege Service Accounts (zero downloaded keys) + Workload Identity Federation (`kbiz-github-pool` / `kbiz-github-oidc`) restricted strictly to `MalamNasir01/kbiz-Backend`, `MalamNasir01/kbiz-web`, `MalamNasir01/kbiz-admin` + GitHub Actions `deploy.yml` workflows & repo variables
+  - Executed `kbiz-migrate` and `kbiz-seed-units` Cloud Run Jobs before serving traffic
+  - Deployed scale-to-zero Cloud Run services (`kbiz-api`, `kbiz-web`, `kbiz-admin` with built-in `/api` reverse proxying)
+  - Configured 3 Cloud Run Jobs + Cloud Scheduler triggers (`Africa/Lagos`): `kbiz-daily-report` (21:00 WAT), `kbiz-expire-reservations` (every 30m), `kbiz-email-queue` (every 5m)
+  - Configured Cloud Monitoring HTTPS uptime checks for all 3 services and verified live smoke tests (`04_smoke_test.sh`).
+
+## Phase 10 — Handover Documentation (Completed)
+- Authored `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md` (with rollback, Cloud SQL PITR/backup restore, custom domain, SMTP switchover, and `[PLACEHOLDER]` content checklist), `docs/USER_GUIDE.md` (plain-language Owner & Cashier guide), and complete developer `README.md` files across all three repositories.
