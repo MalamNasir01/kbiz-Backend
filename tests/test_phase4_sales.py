@@ -15,6 +15,7 @@ from apps.catalog.models import Category, Product, ProductVariant
 from apps.inventory.models import MovementType, StockBalance
 from apps.inventory.services import reconcile_stock, record_stock_movement
 from apps.sales.models import DeliveryZone, OrderStatus, PaymentStatus, Sale
+from apps.sales.services import transition_order_status
 
 
 def _setup_two_online_products():
@@ -295,3 +296,85 @@ def test_order_lifecycle_and_partial_refund_with_and_without_stock_return():
     bal.refresh_from_db()
     assert bal.on_hand_qty == Decimal("7.000")
     assert reconcile_stock()["is_reconciled"] is True
+
+
+def _mixed_checkout(v_paint, v_eggs):
+    resp = APIClient().post(
+        "/api/v1/storefront/orders/",
+        {
+            "customer_name": "Amina Bello",
+            "customer_phone": "0809 555 0199",
+            "delivery_address": "Plot 44",
+            "delivery_state": "Kano",
+            "delivery_area": "Nassarawa GRA",
+            "items": [
+                {"variant_id": str(v_paint.id), "qty": "1"},
+                {"variant_id": str(v_eggs.id), "qty": "1"},
+            ],
+        },
+        format="json",
+    )
+    assert resp.status_code == 201, resp.content
+    orders = Sale.objects.filter(checkout_group_id=resp.json()["checkout_group_id"])
+    return (
+        resp.json(),
+        orders.get(business_unit=v_paint.business_unit),
+        orders.get(business_unit=v_eggs.business_unit),
+    )
+
+
+@pytest.mark.django_db
+def test_one_checkout_from_two_shops_pays_delivery_once():
+    v_paint, v_eggs = _setup_two_online_products()
+    DeliveryZone.objects.create(state="Kano", area_name="Nassarawa GRA", fee_kobo=250_000)
+
+    data, paint, eggs = _mixed_checkout(v_paint, v_eggs)
+
+    assert (paint.delivery_fee_kobo, eggs.delivery_fee_kobo) == (250_000, 0)
+    assert paint.total_kobo + eggs.total_kobo == 600_000 + 450_000 + 250_000
+    message = unquote(data["whatsapp_url"])
+    assert "Total: ₦13,000.00" in message
+    assert f"Delivery fee: Included in order {paint.order_number}" in message
+
+
+@pytest.mark.django_db
+def test_unknown_area_asks_for_one_delivery_fee_not_two():
+    v_paint, v_eggs = _setup_two_online_products()
+    _, paint, eggs = _mixed_checkout(v_paint, v_eggs)
+    assert (paint.delivery_fee_kobo, eggs.delivery_fee_kobo) == (None, 0)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("how", ["cancelled", "expired"])
+def test_delivery_fee_moves_when_the_order_carrying_it_is_cancelled(how):
+    v_paint, v_eggs = _setup_two_online_products()
+    DeliveryZone.objects.create(state="Kano", area_name="Nassarawa GRA", fee_kobo=250_000)
+    _, paint, eggs = _mixed_checkout(v_paint, v_eggs)
+    owner = User.objects.create_owner("owner-fee@kwargana.test", "StrongPass!2026")
+
+    transition_order_status(eggs, OrderStatus.CONFIRMED, actor=owner)
+    if how == "cancelled":
+        transition_order_status(paint, OrderStatus.CANCELLED, actor=owner)
+    else:
+        Sale.objects.filter(id=paint.id).update(
+            reservation_expires_at=timezone.now() - timedelta(minutes=5)
+        )
+        call_command("expire_unconfirmed_orders")
+
+    eggs.refresh_from_db()
+    assert eggs.delivery_fee_kobo == 250_000
+    assert eggs.total_kobo == 450_000 + 250_000
+
+
+@pytest.mark.django_db
+def test_delivery_fee_is_not_moved_onto_an_order_already_paid():
+    v_paint, v_eggs = _setup_two_online_products()
+    DeliveryZone.objects.create(state="Kano", area_name="Nassarawa GRA", fee_kobo=250_000)
+    _, paint, eggs = _mixed_checkout(v_paint, v_eggs)
+    Sale.objects.filter(id=eggs.id).update(payment_status=PaymentStatus.PAID)
+    owner = User.objects.create_owner("owner-fee@kwargana.test", "StrongPass!2026")
+
+    transition_order_status(paint, OrderStatus.CANCELLED, actor=owner)
+
+    eggs.refresh_from_db()
+    assert eggs.total_kobo == 450_000

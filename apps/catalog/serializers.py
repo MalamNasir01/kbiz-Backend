@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Any
 
 from rest_framework import serializers
 
@@ -68,6 +69,12 @@ class ProductVariantNoCostSerializer(serializers.ModelSerializer):
             "available_qty",
             "stock_state",
         ]
+
+    def to_representation(self, instance: ProductVariant) -> dict[str, Any]:
+        # A size without its own picture shows its product's photo
+        data = super().to_representation(instance)
+        data["image_url"] = data["image_url"] or instance.product.image_url
+        return data
 
     def _balance(self, obj: ProductVariant):
         return getattr(obj, "stock_balance", None)
@@ -158,6 +165,14 @@ class ProductSerializer(serializers.ModelSerializer):
 
 class ProductAdminSerializer(ProductSerializer):
     variants = ProductVariantAdminSerializer(many=True, read_only=True)
+
+
+class ProductPhotoUploadSerializer(serializers.Serializer):
+    photo = serializers.FileField()
+
+
+class ProductPhotoSerializer(serializers.Serializer):
+    image_url = serializers.CharField(allow_blank=True)
 
 
 class CsvImportRequestSerializer(serializers.Serializer):

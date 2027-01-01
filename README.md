@@ -70,3 +70,17 @@ python manage.py check --deploy --fail-level WARNING
 - [GCP Deployment, Rollback & Database Recovery Guide](docs/DEPLOYMENT.md)
 - [Plain-Language Owner & Cashier User Guide](docs/USER_GUIDE.md)
 - [Build Progress & Decisions Log](docs/PROGRESS.md)
+
+## Uploaded files
+
+- **Public storage** (`default`): product photos.
+- **Private storage** (`private`): expense receipts. They have no public address and open only through `GET /api/v1/expenses/{id}/receipt/`, for the owner or a manager of that business unit.
+
+After first deploying this, move any receipts saved before the change. The first command only lists them:
+
+```bash
+python manage.py move_receipts_to_private
+python manage.py move_receipts_to_private --apply
+```
+
+Run it with the API service account (`kbiz-api-sa`), which can use both buckets; the jobs account cannot use the public one.

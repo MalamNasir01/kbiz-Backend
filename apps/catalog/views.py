@@ -7,7 +7,9 @@ from django.db.models import Q
 from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.parsers import MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -22,6 +24,7 @@ from apps.accounts.permissions import (
 from apps.audit.services import record_audit_event
 from apps.catalog.csv_io import commit_catalog_csv, export_catalog_csv, preview_catalog_csv
 from apps.catalog.models import Brand, Category, Product, ProductVariant
+from apps.catalog.photos import delete_stored_photo, store_product_photo
 from apps.catalog.serializers import (
     BrandSerializer,
     CategorySerializer,
@@ -29,6 +32,8 @@ from apps.catalog.serializers import (
     CsvImportPreviewResponseSerializer,
     CsvImportRequestSerializer,
     ProductAdminSerializer,
+    ProductPhotoSerializer,
+    ProductPhotoUploadSerializer,
     ProductSerializer,
     ProductVariantAdminSerializer,
     ProductVariantNoCostSerializer,
@@ -126,6 +131,43 @@ class ProductViewSet(viewsets.ModelViewSet):
         unit = serializer.validated_data.get("business_unit", serializer.instance.business_unit)
         assert_unit_access(cast(User, self.request.user), unit.id)
         serializer.save()
+
+
+    @extend_schema(
+        request={"multipart/form-data": ProductPhotoUploadSerializer},
+        responses={200: ProductPhotoSerializer},
+        tags=["Catalog"],
+    )
+    @action(detail=True, methods=["post"], url_path="photo", parser_classes=[MultiPartParser])
+    def photo(self, request: Request, pk=None) -> Response:
+        """Add or replace the product's photo."""
+        product = self.get_object()
+        serializer = ProductPhotoUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        url = store_product_photo(serializer.validated_data["photo"])
+        return self._set_photo(request, product, request.build_absolute_uri(url))
+
+    @extend_schema(request=None, responses={200: ProductPhotoSerializer}, tags=["Catalog"])
+    @photo.mapping.delete
+    def remove_photo(self, request: Request, pk=None) -> Response:
+        """Remove the product's photo, so the drawing shows again."""
+        return self._set_photo(request, self.get_object(), "")
+
+    def _set_photo(self, request: Request, product: Product, url: str) -> Response:
+        before = product.image_url
+        product.image_url = url
+        product.save(update_fields=["image_url", "updated_at"])
+        record_audit_event(
+            actor=cast(User, request.user),
+            action="product.photo_changed",
+            entity_type="Product",
+            entity_id=product.id,
+            business_unit_id=product.business_unit_id,
+            before_data={"image_url": before},
+            after_data={"image_url": url},
+        )
+        delete_stored_photo(before)
+        return Response({"image_url": url})
 
 
 class ProductVariantViewSet(viewsets.ModelViewSet):

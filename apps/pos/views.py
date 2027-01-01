@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from typing import cast
+import logging
+from typing import Any, cast
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -33,8 +35,19 @@ from apps.pos.serializers import (
     PosSyncBatchRequestSerializer,
     PosSyncBatchResponseSerializer,
 )
-from apps.pos.services import PosSaleLineInput, close_pos_shift, process_pos_sale
+from apps.pos.services import PosSaleLineInput, PosSaleResult, close_pos_shift, process_pos_sale
 from apps.sales.serializers import PublicSaleLineSerializer
+
+logger = logging.getLogger(__name__)
+
+
+def _error_text(detail: Any) -> str:
+    """Flatten DRF/Django error details into one plain sentence for the cashier."""
+    if isinstance(detail, dict):
+        return " ".join(_error_text(v) for v in detail.values())
+    if isinstance(detail, (list, tuple)):
+        return " ".join(_error_text(v) for v in detail)
+    return str(detail)
 
 
 def _serialize_pos_sale_result(result) -> dict:
@@ -86,6 +99,9 @@ class PosBootstrapView(APIView):
             for u in units_qs
         ]
         devices = PosDevice.objects.filter(business_unit_id__in=unit_ids, is_active=True)
+        open_shifts = PosShift.objects.select_related("cashier").filter(
+            cashier=user, business_unit_id__in=unit_ids, status=ShiftStatus.OPEN
+        )
         variants = (
             ProductVariant.objects.select_related("product", "uom", "stock_balance")
             .filter(business_unit_id__in=unit_ids, is_active=True, product__is_active=True)
@@ -101,6 +117,7 @@ class PosBootstrapView(APIView):
                 "tax_label": setting.tax_label,
                 "units": units_payload,
                 "devices": PosDeviceSerializer(devices, many=True).data,
+                "open_shifts": PosShiftSerializer(open_shifts, many=True).data,
                 "catalog": ProductVariantNoCostSerializer(variants, many=True).data,
             }
         )
@@ -232,6 +249,11 @@ class PosSaleCreateView(APIView):
 
 
 class PosOfflineSyncView(APIView):
+    """
+    Save a batch of offline sales, each on its own: a sale the server cannot accept is
+    listed in `rejected` with the reason, and never stops the sales queued behind it.
+    """
+
     permission_classes = [IsPosAccess]
 
     @extend_schema(
@@ -240,33 +262,55 @@ class PosOfflineSyncView(APIView):
         tags=["POS"],
     )
     def post(self, request: Request) -> Response:
-        serializer = PosSyncBatchRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        sales = request.data.get("sales") if isinstance(request.data, dict) else None
+        if not isinstance(sales, list) or not sales:
+            raise ValidationError({"sales": ["Send a list with at least one sale."]})
         user = cast(User, request.user)
         results = []
-        for d in serializer.validated_data["sales"]:
-            res = process_pos_sale(
-                business_unit_id=d["business_unit"],
-                items=[
-                    PosSaleLineInput(
-                        variant_id=i["variant_id"],
-                        qty=i["qty"],
-                        force_wholesale=i["force_wholesale"],
-                    )
-                    for i in d["items"]
-                ],
-                payment_method=d["payment_method"],
-                actor=user,
-                client_uuid=d["client_uuid"],
-                discount_kobo=d["discount_kobo"],
-                customer_id=d["customer_id"],
-                customer_name=d["customer_name"],
-                shift_id=d["shift_id"],
-                device_code=d["device_code"],
-                offline_receipt_number=d["offline_receipt_number"],
-                is_offline_sale=True,
-                offline_occurred_at=d["offline_occurred_at"],
-                payment_reference=d["payment_reference"],
-            )
-            results.append(_serialize_pos_sale_result(res))
-        return Response({"synced_at": timezone.now(), "results": results})
+        rejected = []
+        for raw in sales:
+            try:
+                results.append(_serialize_pos_sale_result(self._save_one(raw, user)))
+            except (APIException, DjangoValidationError) as exc:
+                detail = exc.detail if isinstance(exc, APIException) else exc.messages
+                rejected.append(self._rejection(raw, _error_text(detail)))
+            except Exception:
+                logger.exception("POS sync could not save a sale")
+                rejected.append(
+                    self._rejection(raw, "The server could not save this sale. It will be tried again.")
+                )
+        return Response({"synced_at": timezone.now(), "results": results, "rejected": rejected})
+
+    @staticmethod
+    def _rejection(raw: Any, detail: str) -> dict[str, str]:
+        client_uuid = raw.get("client_uuid", "") if isinstance(raw, dict) else ""
+        return {"client_uuid": str(client_uuid), "detail": detail}
+
+    @staticmethod
+    def _save_one(raw: Any, user: User) -> PosSaleResult:
+        serializer = PosSaleRequestSerializer(data=raw)
+        serializer.is_valid(raise_exception=True)
+        d = serializer.validated_data
+        return process_pos_sale(
+            business_unit_id=d["business_unit"],
+            items=[
+                PosSaleLineInput(
+                    variant_id=i["variant_id"],
+                    qty=i["qty"],
+                    force_wholesale=i["force_wholesale"],
+                )
+                for i in d["items"]
+            ],
+            payment_method=d["payment_method"],
+            actor=user,
+            client_uuid=d["client_uuid"],
+            discount_kobo=d["discount_kobo"],
+            customer_id=d["customer_id"],
+            customer_name=d["customer_name"],
+            shift_id=d["shift_id"],
+            device_code=d["device_code"],
+            offline_receipt_number=d["offline_receipt_number"],
+            is_offline_sale=True,
+            offline_occurred_at=d["offline_occurred_at"],
+            payment_reference=d["payment_reference"],
+        )

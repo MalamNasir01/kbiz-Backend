@@ -42,6 +42,7 @@ from apps.sales.models import (
     SaleLine,
 )
 from apps.sales.payments import PaymentRequest, get_payment_provider
+from apps.sales.services import format_naira
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,9 @@ def process_pos_sale(
     setting = SystemSetting.get_solo()
     tax_rate_bps = setting.tax_rate_bps if setting.tax_enabled else 0
 
+    if shift_id and not PosShift.objects.filter(id=shift_id).exists():
+        raise ValidationError("The cash shift for this sale was not found.")
+
     customer: CustomerProfile | None = None
     if customer_id:
         customer = CustomerProfile.objects.filter(id=customer_id).first()
@@ -142,7 +146,7 @@ def process_pos_sale(
     max_allowed_discount = apply_bps(subtotal_kobo, max_bps)
     if discount_kobo > max_allowed_discount:
         raise PermissionDenied(
-            f"Discount exceeds your allowed limit ({max_bps / 100:.2f}% / {max_allowed_discount} kobo)."
+            f"Discount exceeds your limit of {max_bps / 100:g}% ({format_naira(max_allowed_discount)})."
         )
 
     taxable_amount = subtotal_kobo - discount_kobo
@@ -259,7 +263,9 @@ def process_pos_sale(
 
             return PosSaleResult(sale=sale, created=True, conflict_count=conflict_count)
     except IntegrityError:
-        existing_race = Sale.objects.filter(client_uuid=client_uuid).get()
+        existing_race = Sale.objects.filter(client_uuid=client_uuid).first()
+        if existing_race is None:
+            raise
         cnt = OfflineStockConflict.objects.filter(sale_id=existing_race.id).count()
         return PosSaleResult(sale=existing_race, created=False, conflict_count=cnt)
 

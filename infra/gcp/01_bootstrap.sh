@@ -71,6 +71,15 @@ gcloud storage buckets add-iam-policy-binding "gs://${PUBLIC_BUCKET}" \
   --role="roles/storage.objectViewer" \
   --project="$PROJECT_ID" >/dev/null
 
+# Lets the POS keep product photos on the device for when there is no internet
+cat > /tmp/kbiz-media-cors.json <<'EOF'
+[{"origin": ["*"], "method": ["GET"], "responseHeader": ["Content-Type"], "maxAgeSeconds": 86400}]
+EOF
+gcloud storage buckets update "gs://${PUBLIC_BUCKET}" \
+  --cors-file=/tmp/kbiz-media-cors.json \
+  --project="$PROJECT_ID" --quiet
+rm -f /tmp/kbiz-media-cors.json
+
 if ! gcloud storage buckets describe "gs://${PRIVATE_BUCKET}" --project="$PROJECT_ID" >/dev/null 2>&1; then
   gcloud storage buckets create "gs://${PRIVATE_BUCKET}" \
     --location="$REGION" \
