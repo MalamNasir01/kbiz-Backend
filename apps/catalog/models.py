@@ -38,7 +38,13 @@ class Category(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)
+            # "Gloss" can sit under more than one main category, but web addresses must differ
+            base = slugify(self.name)[:130] or "category"
+            taken = Category.objects.filter(business_unit_id=self.business_unit_id).exclude(pk=self.pk)
+            self.slug, n = base, 1
+            while taken.filter(slug=self.slug).exists():
+                n += 1
+                self.slug = f"{base}-{n}"
         return super().save(*args, **kwargs)
 
 

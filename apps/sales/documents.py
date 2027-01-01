@@ -4,6 +4,7 @@ from html import escape
 from typing import Any
 
 from django.utils import timezone
+from rest_framework.exceptions import APIException
 
 from apps.business_units.models import SystemSetting
 from apps.sales.models import Sale
@@ -138,9 +139,18 @@ def render_invoice_html(sale: Sale) -> str:
 </html>"""
 
 
+class PdfUnavailable(APIException):
+    status_code = 503
+    default_detail = "PDF files cannot be made on this computer because Pango is not installed."
+    default_code = "pdf_unavailable"
+
+
 def render_html_to_pdf_bytes(html: str) -> bytes:
     """Render HTML to PDF using WeasyPrint."""
-    import weasyprint
+    try:
+        import weasyprint
+    except OSError as exc:  # Its text library, Pango, is not installed on this computer
+        raise PdfUnavailable from exc
 
     pdf_bytes = weasyprint.HTML(string=html).write_pdf()
     assert pdf_bytes is not None

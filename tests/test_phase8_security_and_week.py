@@ -28,7 +28,7 @@ from apps.poultry.models import FlockBatch
 from apps.poultry.services import record_flock_daily_log
 from apps.purchasing.models import Purchase, PurchaseLine, Supplier
 from apps.reports.services import generate_and_send_daily_report
-from apps.sales.documents import render_html_to_pdf_bytes, render_invoice_html
+from apps.sales.documents import PdfUnavailable, render_html_to_pdf_bytes, render_invoice_html
 from apps.sales.models import OrderStatus, PaymentMethod
 from apps.sales.services import (
     CheckoutItemInput,
@@ -499,5 +499,5 @@ def test_invoice_and_daily_report_html_and_pdf_rendering():
             daily_pdf = render_html_to_pdf_bytes(report.pdf_html)
             assert pdf_bytes.startswith(b"%PDF-")
             assert daily_pdf.startswith(b"%PDF-")
-        except OSError:
+        except PdfUnavailable:
             pass

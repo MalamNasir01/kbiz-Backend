@@ -22,6 +22,7 @@ from apps.accounts.permissions import (
     assert_unit_access,
 )
 from apps.audit.services import record_audit_event
+from apps.business_units.models import UnitOfMeasure
 from apps.catalog.csv_io import commit_catalog_csv, export_catalog_csv, preview_catalog_csv
 from apps.catalog.models import Brand, Category, Product, ProductVariant
 from apps.catalog.photos import delete_stored_photo, store_product_photo
@@ -31,6 +32,8 @@ from apps.catalog.serializers import (
     CsvImportCommitResponseSerializer,
     CsvImportPreviewResponseSerializer,
     CsvImportRequestSerializer,
+    NewProductSerializer,
+    NewSizeSerializer,
     ProductAdminSerializer,
     ProductPhotoSerializer,
     ProductPhotoUploadSerializer,
@@ -38,6 +41,7 @@ from apps.catalog.serializers import (
     ProductVariantAdminSerializer,
     ProductVariantNoCostSerializer,
 )
+from apps.catalog.services import add_product, add_size
 from apps.inventory.models import StockBalance
 
 
@@ -65,6 +69,11 @@ class CategoryViewSet(viewsets.ModelViewSet):
         unit = serializer.validated_data.get("business_unit", serializer.instance.business_unit)
         assert_unit_access(cast(User, self.request.user), unit.id)
         serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.products.exists() or instance.children.exists():
+            raise ValidationError({"detail": "Move the products and sub-categories out of it first."})
+        instance.delete()
 
 
 class BrandViewSet(viewsets.ModelViewSet):
@@ -132,6 +141,38 @@ class ProductViewSet(viewsets.ModelViewSet):
         assert_unit_access(cast(User, self.request.user), unit.id)
         serializer.save()
 
+    @extend_schema(request=NewProductSerializer, responses={201: ProductAdminSerializer}, tags=["Catalog"])
+    @action(detail=False, methods=["post"], url_path="quick-add")
+    def quick_add(self, request: Request) -> Response:
+        """Add a product with its sizes, prices and opening stock in one step."""
+        serializer = NewProductSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = cast(User, request.user)
+        assert_unit_access(user, serializer.validated_data["business_unit"].id)
+        product = add_product(serializer.validated_data, actor=user)
+        return self._product_response(product.id)
+
+    @extend_schema(request=NewSizeSerializer, responses={201: ProductAdminSerializer}, tags=["Catalog"])
+    @action(detail=True, methods=["post"], url_path="sizes")
+    def sizes(self, request: Request, pk=None) -> Response:
+        """Add one more size to a product, with its opening stock."""
+        product = self.get_object()
+        serializer = NewSizeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        size = serializer.validated_data
+        if product.variants.filter(size_label__iexact=size["size_label"], is_active=True).exists():
+            raise ValidationError({"size_label": "This product already has that size."})
+        first = product.variants.select_related("uom").first()
+        uom = first.uom if first else UnitOfMeasure.objects.get(code="tin", business_unit__isnull=True)
+        if not uom.allow_decimal and size["quantity"] % 1:
+            raise ValidationError({"quantity": "Quantities must be whole numbers."})
+        add_size(product, size, uom=uom, actor=cast(User, request.user))
+        return self._product_response(product.id)
+
+    def _product_response(self, product_id) -> Response:
+        product = self.get_queryset().get(id=product_id)
+        data = self.get_serializer_class()(product, context=self.get_serializer_context()).data
+        return Response(data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
         request={"multipart/form-data": ProductPhotoUploadSerializer},
@@ -172,7 +213,7 @@ class ProductViewSet(viewsets.ModelViewSet):
 
 class ProductVariantViewSet(viewsets.ModelViewSet):
     queryset = ProductVariant.objects.select_related(
-        "product", "business_unit", "uom", "stock_balance"
+        "product", "product__category", "business_unit", "uom", "stock_balance"
     )
     filterset_fields = ["business_unit", "product", "is_active"]
     search_fields = ["sku", "barcode", "size_label", "product__name"]
