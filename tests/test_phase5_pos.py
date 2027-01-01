@@ -216,3 +216,104 @@ def test_cashier_discount_limit_shifts_receipt_copy_and_invoice_html():
     html = render_invoice_html(sale)
     assert "INV-" in html
     assert "₦5,700.00" in html
+
+
+def _offline_sale(paint, variant, **extra):
+    return {
+        "client_uuid": str(uuid.uuid4()),
+        "business_unit": str(paint.id),
+        "items": [{"variant_id": str(variant.id), "qty": "1"}],
+        "payment_method": "cash",
+        "device_code": "TAB2CD",
+        "offline_occurred_at": timezone.now().isoformat(),
+        **extra,
+    }
+
+
+@pytest.mark.django_db
+def test_sync_saves_good_sales_and_reports_each_bad_one():
+    paint, variant, cashier, _ = _seed_pos_fixture()
+    client = APIClient()
+    client.force_authenticate(user=cashier)
+    good = [_offline_sale(paint, variant) for _ in range(2)]
+    bad = [
+        _offline_sale(paint, variant, discount_kobo=300_000),  # over the cashier's 5%
+        _offline_sale(paint, variant, items=[]),  # malformed
+        _offline_sale(paint, variant, shift_id=str(uuid.uuid4())),  # unknown shift
+        _offline_sale(paint, variant, business_unit=str(uuid.uuid4())),  # no access
+    ]
+
+    resp = client.post("/api/v1/pos/sync/", {"sales": [good[0], *bad, good[1]]}, format="json")
+
+    assert resp.status_code == 200, resp.content
+    body = resp.json()
+    assert [r["client_uuid"] for r in body["results"]] == [s["client_uuid"] for s in good]
+    assert [r["client_uuid"] for r in body["rejected"]] == [s["client_uuid"] for s in bad]
+    assert all(r["detail"] for r in body["rejected"])
+    assert "Discount exceeds" in body["rejected"][0]["detail"]
+    assert Sale.objects.count() == 2
+    assert StockBalance.objects.get(variant=variant).on_hand_qty == Decimal("8.000")
+    assert reconcile_stock()["is_reconciled"] is True
+
+
+@pytest.mark.django_db
+def test_unexpected_error_on_one_sale_does_not_lose_the_others(monkeypatch):
+    from apps.pos import views
+
+    paint, variant, cashier, _ = _seed_pos_fixture()
+    client = APIClient()
+    client.force_authenticate(user=cashier)
+    sales = [_offline_sale(paint, variant) for _ in range(2)]
+    real = views.process_pos_sale
+
+    def flaky(**kwargs):
+        if str(kwargs["client_uuid"]) == sales[0]["client_uuid"]:
+            raise RuntimeError("secret internal text")
+        return real(**kwargs)
+
+    monkeypatch.setattr(views, "process_pos_sale", flaky)
+    body = client.post("/api/v1/pos/sync/", {"sales": sales}, format="json").json()
+
+    assert [r["client_uuid"] for r in body["results"]] == [sales[1]["client_uuid"]]
+    assert "secret" not in body["rejected"][0]["detail"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("payload", [{}, {"sales": []}, {"sales": "x"}])
+def test_sync_without_sales_is_refused(payload):
+    _, _, cashier, _ = _seed_pos_fixture()
+    client = APIClient()
+    client.force_authenticate(user=cashier)
+    assert client.post("/api/v1/pos/sync/", payload, format="json").status_code == 400
+
+
+@pytest.mark.django_db
+def test_bootstrap_returns_only_my_open_shift_so_a_refresh_can_resume_it():
+    paint, variant, cashier, owner = _seed_pos_fixture()
+    client = APIClient()
+    client.force_authenticate(user=cashier)
+    shift = client.post(
+        "/api/v1/pos/shifts/",
+        {"business_unit": str(paint.id), "opening_cash_kobo": 1_000_000},
+        format="json",
+    ).json()
+
+    boot = client.get("/api/v1/pos/bootstrap/").json()
+    assert [s["id"] for s in boot["open_shifts"]] == [shift["id"]]
+
+    owner_client = APIClient()
+    owner_client.force_authenticate(user=owner)
+    assert owner_client.get("/api/v1/pos/bootstrap/").json()["open_shifts"] == []
+
+    # A sale made after the refresh still counts towards the same cash drawer
+    client.post(
+        "/api/v1/pos/sync/",
+        {"sales": [_offline_sale(paint, variant, shift_id=boot["open_shifts"][0]["id"])]},
+        format="json",
+    )
+    closed = client.post(
+        f"/api/v1/pos/shifts/{shift['id']}/close/", {"counted_cash_kobo": 1_600_000}, format="json"
+    ).json()
+    assert closed["expected_cash_kobo"] == 1_600_000
+    assert closed["difference_kobo"] == 0
+    assert client.get("/api/v1/pos/bootstrap/").json()["open_shifts"] == []

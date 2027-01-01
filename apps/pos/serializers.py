@@ -100,9 +100,17 @@ class PosSyncBatchRequestSerializer(serializers.Serializer):
     sales = PosSaleRequestSerializer(many=True, allow_empty=False)
 
 
+class PosRejectedSaleSerializer(serializers.Serializer):
+    """A sale in the batch that was not saved. The others in the batch still are."""
+
+    client_uuid = serializers.CharField(allow_blank=True)
+    detail = serializers.CharField()
+
+
 class PosSyncBatchResponseSerializer(serializers.Serializer):
     synced_at = serializers.DateTimeField()
     results = PosSaleResponseSerializer(many=True)
+    rejected = PosRejectedSaleSerializer(many=True)
 
 
 class PosBootstrapUnitSerializer(serializers.Serializer):
@@ -121,4 +129,5 @@ class PosBootstrapResponseSerializer(serializers.Serializer):
     tax_label = serializers.CharField()
     units = PosBootstrapUnitSerializer(many=True)
     devices = PosDeviceSerializer(many=True)
+    open_shifts = PosShiftSerializer(many=True)
     catalog = ProductVariantNoCostSerializer(many=True)

@@ -64,6 +64,7 @@ def build_whatsapp_checkout_url(sales: list[Sale], whatsapp_number_e164: str) ->
     lines: list[str] = ["Hello Kwargana Biz Enterprise, I just placed an order:"]
     grand_total = 0
     any_fee_tbc = False
+    fee_order = next((s for s in sales if s.delivery_fee_kobo != 0), None)
 
     for sale in sales:
         lines.append(f"\nOrder: {sale.order_number} ({sale.business_unit.name})")
@@ -75,6 +76,8 @@ def build_whatsapp_checkout_url(sales: list[Sale], whatsapp_number_e164: str) ->
         if sale.delivery_fee_kobo is None:
             any_fee_tbc = True
             lines.append("Delivery fee: To be confirmed")
+        elif sale.delivery_fee_kobo == 0 and fee_order is not None:
+            lines.append(f"Delivery fee: Included in order {fee_order.order_number}")
         else:
             lines.append(f"Delivery fee: {format_naira(sale.delivery_fee_kobo)}")
         grand_total += sale.total_kobo
@@ -170,7 +173,8 @@ def create_website_checkout(
         customer_is_wholesale = customer.is_wholesale
 
         for unit_id, unit_items in grouped.items():
-            delivery_fee = zone.fee_kobo if zone else None
+            # One checkout is one delivery: only its first order carries the fee
+            delivery_fee = 0 if created_orders else (zone.fee_kobo if zone else None)
             sale = Sale.objects.create(
                 business_unit_id=unit_id,
                 checkout_group_id=checkout_group_id,
@@ -271,6 +275,49 @@ def update_order_delivery_fee(sale: Sale, fee_kobo: int, *, actor: User) -> Sale
         return locked
 
 
+def _move_delivery_fee_to_sibling(cancelled: Sale, *, actor: User | None) -> None:
+    """
+    One checkout pays for delivery once, on one order. If that order is cancelled,
+    the fee moves to another unpaid order still going out, so it is not lost.
+    """
+    if (
+        cancelled.checkout_group_id is None
+        or cancelled.delivery_fee_kobo == 0
+        or cancelled.payment_status != PaymentStatus.UNPAID
+    ):
+        return
+    siblings = Sale.objects.select_for_update().filter(
+        checkout_group_id=cancelled.checkout_group_id,
+        channel=SaleChannel.WEBSITE,
+    )
+    others = [s for s in siblings.order_by("created_at") if s.id != cancelled.id]
+    going_out = [
+        s for s in others if s.status not in {OrderStatus.CANCELLED, OrderStatus.DELIVERED}
+    ]
+    if any(s.delivery_fee_kobo != 0 for s in going_out):
+        return
+    target = next((s for s in going_out if s.payment_status == PaymentStatus.UNPAID), None)
+    if target is None:
+        return
+    fee = cancelled.delivery_fee_kobo
+    target.delivery_fee_kobo = fee
+    target.total_kobo = target.subtotal_kobo - target.discount_kobo + target.tax_kobo + (fee or 0)
+    target.save(update_fields=["delivery_fee_kobo", "total_kobo", "updated_at"])
+    record_audit_event(
+        actor=actor,
+        action="order.delivery_fee_updated",
+        entity_type="Sale",
+        entity_id=target.id,
+        business_unit_id=target.business_unit_id,
+        before_data={"delivery_fee_kobo": 0},
+        after_data={
+            "delivery_fee_kobo": fee,
+            "total_kobo": target.total_kobo,
+            "moved_from_order": cancelled.order_number,
+        },
+    )
+
+
 def transition_order_status(
     sale: Sale,
     new_status: str,
@@ -307,6 +354,8 @@ def transition_order_status(
 
         locked.status = new_status
         locked.save(update_fields=["status", "updated_at"])
+        if new_status == OrderStatus.CANCELLED:
+            _move_delivery_fee_to_sibling(locked, actor=actor)
         record_audit_event(
             actor=actor,
             action="order.status_changed",
@@ -510,6 +559,7 @@ def expire_unconfirmed_orders() -> int:
             release_reservations_for_sale(locked.id)
             locked.status = OrderStatus.CANCELLED
             locked.save(update_fields=["status", "updated_at"])
+            _move_delivery_fee_to_sibling(locked, actor=None)
             record_audit_event(
                 actor=None,
                 action="order.reservation_expired",
