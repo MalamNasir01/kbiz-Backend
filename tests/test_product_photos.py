@@ -6,7 +6,7 @@ import pytest
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from PIL import Image
+from PIL import Image, ImageFile
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User, UserBusinessUnitMembership, UserRole
@@ -125,10 +125,14 @@ def test_bad_files_are_refused_and_the_current_photo_stays(product, bad):
     assert default_storage.exists(_stored(url))
 
 
-def test_cut_off_and_oversized_pictures_are_refused(product):
+@pytest.mark.parametrize("pdf_library_loaded", [False, True])
+def test_cut_off_and_oversized_pictures_are_refused(product, monkeypatch, pdf_library_loaded):
+    # WeasyPrint turns this on for the whole process the first time a PDF is made
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", pdf_library_loaded)
     client = _client()
     whole = _photo().read()
     assert _send(client, product, SimpleUploadedFile("a.jpg", whole[: len(whole) // 2])).status_code == 400
+    assert ImageFile.LOAD_TRUNCATED_IMAGES is pdf_library_loaded
     assert _send(client, product, _photo(size=(8000, 7000), fmt="PNG")).status_code == 400
 
 
