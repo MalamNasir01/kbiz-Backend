@@ -250,6 +250,23 @@ def process_pos_sale(
                     recorded_at=occurred_at,
                 )
             )
+            record_audit_event(
+                actor=actor,
+                action="pos.sale_made",
+                entity_type="Sale",
+                entity_id=sale.id,
+                business_unit_id=business_unit_id,
+                after_data={
+                    "order": sale.order_number,
+                    "items": ", ".join(
+                        f"{qty.normalize():f} x {v.product.name} {v.size_label}".strip()
+                        for v, qty, _, _ in priced_lines
+                    ),
+                    "discount_kobo": discount_kobo,
+                    "total_kobo": total_kobo,
+                    "paid_by": payment_method,
+                },
+            )
 
             if device_code:
                 PosDevice.objects.filter(device_code=device_code.strip().upper()).update(

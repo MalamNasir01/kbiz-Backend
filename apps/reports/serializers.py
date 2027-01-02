@@ -47,6 +47,27 @@ class PeriodMetricsSerializer(serializers.Serializer):
     by_business_unit = UnitBreakdownSerializer(many=True)
 
 
+class AnalysisPointSerializer(serializers.Serializer):
+    start = serializers.DateTimeField()
+    orders_count = serializers.IntegerField()
+    sales_kobo = serializers.IntegerField()
+    expenses_kobo = serializers.IntegerField(allow_null=True)
+    profit_kobo = serializers.IntegerField(allow_null=True)
+
+
+class NamedAmountSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    amount_kobo = serializers.IntegerField()
+
+
+class AnalysisResponseSerializer(serializers.Serializer):
+    step = serializers.ChoiceField(choices=["hour", "day", "month"])
+    points = AnalysisPointSerializer(many=True)
+    sales_by_category = NamedAmountSerializer(many=True)
+    expenses_by_category = NamedAmountSerializer(many=True)
+    summary = PeriodMetricsSerializer()
+
+
 class DashboardResponseSerializer(serializers.Serializer):
     range = serializers.CharField()
     current = PeriodMetricsSerializer()

@@ -20,9 +20,16 @@ from apps.accounts.permissions import (
     accessible_unit_ids,
     assert_unit_access,
 )
+from apps.finance.analysis import (
+    choose_step,
+    compute_series,
+    expenses_by_category,
+    sales_by_category,
+)
 from apps.finance.engine import compute_period_metrics
 from apps.reports.models import DailyReport
 from apps.reports.serializers import (
+    AnalysisResponseSerializer,
     DailyReportSerializer,
     DashboardResponseSerializer,
     ReportJsonResponseSerializer,
@@ -37,7 +44,9 @@ from apps.reports.services import (
 )
 from apps.sales.documents import render_html_to_pdf_bytes
 
-VALID_REPORT_TYPES = {"sales", "profit", "expenses", "stock", "movements", "poultry", "crops"}
+VALID_REPORT_TYPES = {"days", "sales", "profit", "expenses", "stock", "movements", "poultry", "crops"}
+
+MAX_CUSTOM_DAYS = 5 * 366
 
 
 def _resolve_units_and_window(request: Request):
@@ -61,6 +70,13 @@ def _resolve_units_and_window(request: Request):
         d_to = date.fromisoformat(raw_to) if raw_to else None
     except ValueError as exc:
         raise ValidationError({"detail": "Invalid date format; expected YYYY-MM-DD."}) from exc
+    if range_name == "custom":
+        if not d_from or not d_to:
+            raise ValidationError({"detail": "Choose both a first and a last day."})
+        if d_from > d_to:
+            raise ValidationError({"detail": "The first day must come before the last day."})
+        if d_from.year < 2000 or d_to.year > 2100 or (d_to - d_from).days > MAX_CUSTOM_DAYS:
+            raise ValidationError({"detail": "Choose dates no more than 5 years apart."})
     start_dt, end_dt, prev_start, prev_end = resolve_period_window(
         range_name, date_from=d_from, date_to=d_to
     )
@@ -87,6 +103,43 @@ class DashboardView(APIView):
         current = compute_period_metrics(start_dt=start_dt, end_dt=end_dt, unit_ids=unit_ids)
         previous = compute_period_metrics(start_dt=prev_start, end_dt=prev_end, unit_ids=unit_ids)
         return Response({"range": range_name, "current": current, "previous": previous})
+
+
+class AnalysisView(APIView):
+    """Figures for the charts. They follow the same rules as the dashboard and reports."""
+
+    permission_classes = [IsOwnerOrManager]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("range", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False),
+            OpenApiParameter("from", OpenApiTypes.DATE, OpenApiParameter.QUERY, required=False),
+            OpenApiParameter("to", OpenApiTypes.DATE, OpenApiParameter.QUERY, required=False),
+            OpenApiParameter("business_unit", OpenApiTypes.STR, OpenApiParameter.QUERY, required=False),
+        ],
+        responses={200: AnalysisResponseSerializer},
+        tags=["Reports"],
+    )
+    def get(self, request: Request) -> Response:
+        unit_ids, _, start_dt, end_dt, _, _ = _resolve_units_and_window(request)
+        step = choose_step(start_dt, end_dt)
+        return Response(
+            {
+                "step": step,
+                "points": compute_series(
+                    start_dt=start_dt, end_dt=end_dt, unit_ids=unit_ids, step=step
+                ),
+                "sales_by_category": sales_by_category(
+                    start_dt=start_dt, end_dt=end_dt, unit_ids=unit_ids
+                ),
+                "expenses_by_category": expenses_by_category(
+                    start_dt=start_dt, end_dt=end_dt, unit_ids=unit_ids
+                ),
+                "summary": compute_period_metrics(
+                    start_dt=start_dt, end_dt=end_dt, unit_ids=unit_ids
+                ),
+            }
+        )
 
 
 class ReportExportView(APIView):

@@ -205,7 +205,7 @@ class ProductViewSet(viewsets.ModelViewSet):
             entity_id=product.id,
             business_unit_id=product.business_unit_id,
             before_data={"image_url": before},
-            after_data={"image_url": url},
+            after_data={"item": product.name, "image_url": url},
         )
         delete_stored_photo(before)
         return Response({"image_url": url})
@@ -251,6 +251,7 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
             entity_id=variant.id,
             business_unit_id=variant.business_unit_id,
             after_data={
+                "item": f"{variant.product.name} {variant.size_label}".strip(),
                 "sku": variant.sku,
                 "buying_cost_kobo": variant.buying_cost_kobo,
                 "retail_price_kobo": variant.retail_price_kobo,
@@ -283,7 +284,10 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
                 entity_id=updated.id,
                 business_unit_id=updated.business_unit_id,
                 before_data=before,
-                after_data=after,
+                after_data={
+                    "item": f"{updated.product.name} {updated.size_label}".strip(),
+                    **after,
+                },
             )
 
 

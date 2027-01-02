@@ -420,6 +420,7 @@ class StaffUserViewSet(viewsets.ModelViewSet):
             entity_id=updated.id,
             before_data=before,
             after_data={
+                "staff": updated.email,
                 "role": updated.role,
                 "is_active": updated.is_active,
                 "full_name": updated.full_name,
@@ -460,7 +461,10 @@ class StaffUserViewSet(viewsets.ModelViewSet):
             entity_type="User",
             entity_id=target_user.id,
             before_data={"memberships": [{k: str(v) for k, v in row.items()} for row in before]},
-            after_data={"memberships": [{k: str(v) for k, v in row.items()} for row in after]},
+            after_data={
+                "staff": target_user.email,
+                "memberships": [{k: str(v) for k, v in row.items()} for row in after],
+            },
         )
         target_user.refresh_from_db()
         return Response(UserMeSerializer(target_user).data)
@@ -501,7 +505,10 @@ class StaffUserViewSet(viewsets.ModelViewSet):
             entity_id=membership.id,
             business_unit_id=unit_id,
             before_data={"max_discount_bps": before_bps},
-            after_data={"max_discount_bps": membership.max_discount_bps},
+            after_data={
+                "staff": target_user.email,
+                "max_discount_bps": membership.max_discount_bps,
+            },
         )
         target_user.refresh_from_db()
         return Response(UserMeSerializer(target_user).data)
@@ -524,5 +531,5 @@ class CustomerProfileViewSet(viewsets.ModelViewSet):
                 entity_type="CustomerProfile",
                 entity_id=updated.id,
                 before_data=before,
-                after_data={"is_wholesale": updated.is_wholesale},
+                after_data={"customer": updated.full_name, "is_wholesale": updated.is_wholesale},
             )

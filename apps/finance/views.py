@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import cast
 
+from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse
 from drf_spectacular.types import OpenApiTypes
@@ -20,6 +21,15 @@ from apps.accounts.permissions import (
 from apps.audit.services import record_audit_event
 from apps.finance.models import Expense, ExpenseCategory
 from apps.finance.serializers import ExpenseCategorySerializer, ExpenseSerializer
+
+
+def _expense_facts(expense: Expense) -> dict[str, object]:
+    return {
+        "amount_kobo": expense.amount_kobo,
+        "category": expense.category.name,
+        "expense_date": str(expense.expense_date),
+        "note": expense.note,
+    }
 
 
 class ExpenseCategoryViewSet(viewsets.ModelViewSet):
@@ -73,14 +83,36 @@ class ExpenseViewSet(viewsets.ModelViewSet):
             entity_type="Expense",
             entity_id=exp.id,
             business_unit_id=unit.id,
-            after_data={"amount_kobo": exp.amount_kobo, "category": exp.category.name},
+            after_data=_expense_facts(exp),
         )
 
     def perform_update(self, serializer):
         user = cast(User, self.request.user)
         unit = serializer.validated_data.get("business_unit", serializer.instance.business_unit)
         assert_unit_access(user, unit.id)
-        serializer.save()
+        before = _expense_facts(serializer.instance)
+        exp = serializer.save()
+        record_audit_event(
+            actor=user,
+            action="expense.updated",
+            entity_type="Expense",
+            entity_id=exp.id,
+            business_unit_id=exp.business_unit_id,
+            before_data=before,
+            after_data=_expense_facts(exp),
+        )
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            record_audit_event(
+                actor=self.request.user,
+                action="expense.deleted",
+                entity_type="Expense",
+                entity_id=instance.id,
+                business_unit_id=instance.business_unit_id,
+                after_data=_expense_facts(instance),
+            )
+            instance.delete()
 
     @extend_schema(responses={(200, "image/*"): OpenApiTypes.BINARY}, tags=["Finance"])
     @action(detail=True, methods=["get"], url_path="receipt")
