@@ -29,7 +29,7 @@ gcloud run jobs deploy kbiz-create-owner \
   --set-env-vars="^|^DJANGO_SETTINGS_MODULE=config.settings.production|POSTGRES_DB=kbiz|POSTGRES_USER=kbiz_app|POSTGRES_HOST=/cloudsql/studio-6084005125-75144:europe-west1:kbiz-pg|DJANGO_ALLOWED_HOSTS=kbiz-api-480235407496.europe-west1.run.app|CORS_ALLOWED_ORIGINS=https://kbiz-admin-480235407496.europe-west1.run.app" \
   --set-secrets="DJANGO_SECRET_KEY=kbiz-django-secret-key:latest,POSTGRES_PASSWORD=kbiz-db-password:latest,EMAIL_HOST_PASSWORD=kbiz-email-host-password:latest" \
   --command="python" \
-  --args="manage.py,create_owner,--email,owner@kwarganabiz.com,--full-name,Kwargana Owner" \
+  --args="manage.py,create_owner,--username,owner,--full-name,Kwargana Owner" \
   --project=studio-6084005125-75144
 ```
 
