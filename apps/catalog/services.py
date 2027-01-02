@@ -52,6 +52,7 @@ def add_size(product: Product, size: dict[str, Any], *, uom: UnitOfMeasure, acto
         entity_id=variant.id,
         business_unit_id=product.business_unit_id,
         after_data={
+            "item": f"{product.name} {variant.size_label}".strip(),
             "sku": variant.sku,
             "buying_cost_kobo": variant.buying_cost_kobo,
             "retail_price_kobo": variant.retail_price_kobo,

@@ -17,6 +17,7 @@ from apps.accounts.models import User, UserRole
 from apps.business_units.models import BusinessUnit, SystemSetting
 from apps.crops.models import PlantingCycle
 from apps.crops.services import compute_cycle_summary
+from apps.finance.analysis import compute_series
 from apps.finance.engine import LAGOS_TZ, compute_period_metrics
 from apps.finance.models import Expense
 from apps.inventory.models import StockBalance, StockMovement
@@ -374,6 +375,21 @@ def build_report_data(
                 metrics["net_profit_kobo"],
             ]
         )
+        return headers, rows, metrics
+
+    if report_type == "days":
+        points = compute_series(start_dt=start_dt, end_dt=end_dt, unit_ids=unit_ids, step="day")
+        headers = ["date", "orders_count", "sales_kobo", "expenses_kobo", "profit_kobo"]
+        rows = [
+            [
+                p["start"][:10],
+                p["orders_count"],
+                p["sales_kobo"],
+                p["expenses_kobo"],
+                p["profit_kobo"],
+            ]
+            for p in points
+        ]
         return headers, rows, metrics
 
     if report_type == "expenses":

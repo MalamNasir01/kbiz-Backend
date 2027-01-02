@@ -115,6 +115,7 @@ class ManualStockAdjustmentView(APIView):
             entity_id=movement.id,
             business_unit_id=variant.business_unit_id,
             after_data={
+                "item": f"{variant.product.name} {variant.size_label}".strip(),
                 "sku": variant.sku,
                 "qty_delta": str(movement.qty_delta),
                 "reason": movement.reason,
@@ -156,6 +157,7 @@ class RestockView(APIView):
             entity_id=movement.id,
             business_unit_id=variant.business_unit_id,
             after_data={
+                "item": f"{variant.product.name} {variant.size_label}".strip(),
                 "sku": variant.sku,
                 "quantity": str(movement.qty_delta),
                 "unit_cost_kobo": movement.unit_cost_kobo,

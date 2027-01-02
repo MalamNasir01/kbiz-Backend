@@ -270,7 +270,11 @@ def update_order_delivery_fee(sale: Sale, fee_kobo: int, *, actor: User) -> Sale
             entity_id=locked.id,
             business_unit_id=locked.business_unit_id,
             before_data={"delivery_fee_kobo": before},
-            after_data={"delivery_fee_kobo": fee_kobo, "total_kobo": locked.total_kobo},
+            after_data={
+                "order": locked.order_number,
+                "delivery_fee_kobo": fee_kobo,
+                "total_kobo": locked.total_kobo,
+            },
         )
         return locked
 
@@ -311,6 +315,7 @@ def _move_delivery_fee_to_sibling(cancelled: Sale, *, actor: User | None) -> Non
         business_unit_id=target.business_unit_id,
         before_data={"delivery_fee_kobo": 0},
         after_data={
+            "order": target.order_number,
             "delivery_fee_kobo": fee,
             "total_kobo": target.total_kobo,
             "moved_from_order": cancelled.order_number,
@@ -363,7 +368,11 @@ def transition_order_status(
             entity_id=locked.id,
             business_unit_id=locked.business_unit_id,
             before_data={"status": old_status},
-            after_data={"status": new_status, "return_to_stock": return_to_stock},
+            after_data={
+                "order": locked.order_number,
+                "status": new_status,
+                "return_to_stock": return_to_stock,
+            },
         )
         return locked
 
@@ -409,6 +418,7 @@ def record_sale_payment(
             business_unit_id=locked.business_unit_id,
             after_data={
                 "sale_id": str(locked.id),
+                "order": locked.order_number,
                 "method": method,
                 "amount_kobo": amount_kobo,
             },
@@ -525,6 +535,7 @@ def record_sale_refund(
             business_unit_id=locked.business_unit_id,
             after_data={
                 "sale_id": str(locked.id),
+                "order": locked.order_number,
                 "refund_number": refund.refund_number,
                 "total_refund_kobo": total_refund_kobo,
                 "payment_status": locked.payment_status,
@@ -566,7 +577,7 @@ def expire_unconfirmed_orders() -> int:
                 entity_type="Sale",
                 entity_id=locked.id,
                 business_unit_id=locked.business_unit_id,
-                after_data={"status": OrderStatus.CANCELLED},
+                after_data={"order": locked.order_number, "status": OrderStatus.CANCELLED},
             )
             expired_count += 1
     return expired_count
