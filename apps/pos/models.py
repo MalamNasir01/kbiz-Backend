@@ -71,7 +71,7 @@ class PosShift(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"Shift {self.status} ({self.cashier.email})"
+        return f"Shift {self.status} ({self.cashier.username})"
 
 
 class PosHeldSale(models.Model):
@@ -95,4 +95,4 @@ class PosHeldSale(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self) -> str:
-        return f"{self.label} ({self.cashier.email})"
+        return f"{self.label} ({self.cashier.username})"

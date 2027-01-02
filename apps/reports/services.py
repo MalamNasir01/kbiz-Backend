@@ -181,7 +181,9 @@ def _daily_report_recipients() -> list[str]:
     if configured:
         return sorted(set(configured))
     return sorted(
-        User.objects.filter(role=UserRole.OWNER, is_active=True).values_list("email", flat=True)
+        User.objects.filter(role=UserRole.OWNER, is_active=True)
+        .exclude(email="")
+        .values_list("email", flat=True)
     )
 
 

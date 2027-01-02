@@ -66,6 +66,9 @@ class StockMovementNoCostSerializer(serializers.ModelSerializer):
     created_by_email = serializers.EmailField(
         source="created_by.email", read_only=True, default=None
     )
+    created_by_name = serializers.CharField(
+        source="created_by.full_name", read_only=True, default=None
+    )
 
     class Meta:
         model = StockMovement
@@ -82,6 +85,7 @@ class StockMovementNoCostSerializer(serializers.ModelSerializer):
             "source_id",
             "created_by",
             "created_by_email",
+            "created_by_name",
             "created_at",
         ]
         read_only_fields = fields

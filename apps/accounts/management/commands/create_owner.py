@@ -14,7 +14,7 @@ class Command(BaseCommand):
     help = "One-time CLI command to create the initial Owner account (no default passwords shipped)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--email", required=True, help="Owner email address")
+        parser.add_argument("--username", required=True, help="What the owner types to sign in")
         parser.add_argument("--full-name", required=True, help="Owner full name")
         parser.add_argument(
             "--password",
@@ -23,7 +23,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        email = options["email"].strip().lower()
+        username = options["username"].strip().lower()
         full_name = options["full_name"].strip()
         password = options["password"]
 
@@ -31,8 +31,8 @@ class Command(BaseCommand):
             raise CommandError(
                 "An Owner account already exists. Use the admin interface or staff API to manage users."
             )
-        if User.objects.filter(email=email).exists():
-            raise CommandError(f"A user with email {email} already exists.")
+        if User.objects.filter(username=username).exists():
+            raise CommandError(f"A user called {username} already exists.")
 
         if not password:
             password = getpass.getpass("Owner password: ")
@@ -45,12 +45,12 @@ class Command(BaseCommand):
         except ValidationError as exc:
             raise CommandError("; ".join(exc.messages)) from exc
 
-        owner = User.objects.create_owner(email=email, password=password, full_name=full_name)
+        owner = User.objects.create_owner(username=username, password=password, full_name=full_name)
         record_audit_event(
             actor=owner,
             action="owner.bootstrapped",
             entity_type="User",
             entity_id=owner.id,
-            after_data={"email": owner.email, "role": owner.role},
+            after_data={"username": owner.username, "role": owner.role},
         )
-        self.stdout.write(self.style.SUCCESS(f"Owner account created: {owner.email}"))
+        self.stdout.write(self.style.SUCCESS(f"Owner account created: {owner.username}"))

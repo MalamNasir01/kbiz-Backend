@@ -253,7 +253,7 @@ class CustomerOwnProfileView(APIView):
         profile, _ = CustomerProfile.objects.get_or_create(
             user=user,
             defaults={
-                "full_name": user.full_name or user.email,
+                "full_name": user.full_name or user.username,
                 "phone_e164": user.phone_e164 or "+2348000000000",
             },
         )

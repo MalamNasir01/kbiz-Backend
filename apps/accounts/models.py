@@ -23,18 +23,21 @@ STAFF_ROLES = {UserRole.OWNER, UserRole.MANAGER, UserRole.CASHIER, UserRole.FARM
 class UserManager(BaseUserManager["User"]):
     def create_user(
         self,
-        email: str,
+        username: str = "",
         password: str | None = None,
         *,
+        email: str = "",
         full_name: str = "",
         role: str = UserRole.CUSTOMER,
         **extra_fields,
     ) -> User:
-        if not email:
-            raise ValueError("Email address is required.")
-        normalized_email = self.normalize_email(email).lower()
+        if not (username or email):
+            raise ValueError("A username is required.")
+        if not email and "@" in username:
+            email = username  # Someone who signs in with their email can still be sent alerts
         user = self.model(
-            email=normalized_email,
+            username=username,
+            email=email,
             full_name=full_name.strip(),
             role=role,
             **extra_fields,
@@ -46,9 +49,9 @@ class UserManager(BaseUserManager["User"]):
         user.save(using=self._db)
         return user
 
-    def create_owner(self, email: str, password: str, *, full_name: str = "Owner") -> User:
+    def create_owner(self, username: str, password: str, *, full_name: str = "Owner") -> User:
         return self.create_user(
-            email=email,
+            username=username,
             password=password,
             full_name=full_name,
             role=UserRole.OWNER,
@@ -59,7 +62,9 @@ class UserManager(BaseUserManager["User"]):
 
 class User(AbstractBaseUser, PermissionsMixin):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    email = models.EmailField(unique=True, db_index=True)
+    username = models.CharField(max_length=254, unique=True)
+    # Optional: only used to send low-stock alerts, reports and password resets
+    email = models.EmailField(blank=True, default="")
     full_name = models.CharField(max_length=160)
     phone_e164 = models.CharField(max_length=20, blank=True, default="")
     role = models.CharField(max_length=20, choices=UserRole.choices, default=UserRole.CUSTOMER)
@@ -77,14 +82,20 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     objects = UserManager()
 
-    USERNAME_FIELD = "email"
+    USERNAME_FIELD = "username"
     REQUIRED_FIELDS = ["full_name"]
 
     class Meta:
-        ordering = ["full_name", "email"]
+        ordering = ["full_name", "username"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email"], condition=~models.Q(email=""), name="unique_user_email_when_set"
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         self.email = self.email.strip().lower()
+        self.username = self.username.strip().lower() or self.email
         if self.phone_e164:
             self.phone_e164 = normalize_nigerian_phone(self.phone_e164)
         self.is_staff = self.role in STAFF_ROLES
@@ -95,7 +106,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         return self.role in {UserRole.OWNER, UserRole.MANAGER}
 
     def __str__(self) -> str:
-        return f"{self.full_name} <{self.email}> ({self.role})"
+        return f"{self.full_name} <{self.username}> ({self.role})"
 
 
 class UserBusinessUnitMembership(models.Model):
@@ -126,7 +137,7 @@ class UserBusinessUnitMembership(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.user.email} @ {self.business_unit.name}"
+        return f"{self.user.username} @ {self.business_unit.name}"
 
 
 class LoginAttempt(models.Model):
