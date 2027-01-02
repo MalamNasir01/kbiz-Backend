@@ -85,12 +85,12 @@ class LoginView(APIView):
     def post(self, request: Request) -> Response:
         serializer = LoginRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        email = serializer.validated_data["email"].strip().lower()
+        username = serializer.validated_data["username"].strip().lower()
         password = serializer.validated_data["password"]
         totp_code = serializer.validated_data.get("totp_code", "").strip()
         ip_address = extract_client_ip(request)
 
-        locked, remaining_seconds = is_login_locked(email, ip_address)
+        locked, remaining_seconds = is_login_locked(username, ip_address)
         if locked:
             return Response(
                 {
@@ -99,22 +99,22 @@ class LoginView(APIView):
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
-        user = authenticate(request, email=email, password=password)
+        user = authenticate(request, username=username, password=password)
         if user is None or not user.is_active:
-            record_failed_login(email, ip_address)
+            record_failed_login(username, ip_address)
             return Response(
-                {"detail": "Invalid email or password."},
+                {"detail": "Wrong username or password."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        clear_failed_logins(email, ip_address)
+        clear_failed_logins(username, ip_address)
 
         if user.is_2fa_enabled:
             if not totp_code:
                 request.session[PENDING_2FA_SESSION_KEY] = str(user.id)
                 return Response({"status": "2fa_required", "user": None})
             if not (verify_totp_code(user.totp_secret, totp_code) or consume_recovery_code(user, totp_code)):
-                record_failed_login(email, ip_address)
+                record_failed_login(username, ip_address)
                 return Response(
                     {"detail": "Invalid two-factor authentication code."},
                     status=status.HTTP_401_UNAUTHORIZED,
@@ -157,7 +157,7 @@ class TwoFactorVerifyLoginView(APIView):
 
         code = serializer.validated_data["code"]
         ip_address = extract_client_ip(request)
-        locked, remaining_seconds = is_login_locked(user.email, ip_address)
+        locked, remaining_seconds = is_login_locked(user.username, ip_address)
         if locked:
             return Response(
                 {
@@ -166,13 +166,13 @@ class TwoFactorVerifyLoginView(APIView):
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
         if not (verify_totp_code(user.totp_secret, code) or consume_recovery_code(user, code)):
-            record_failed_login(user.email, ip_address)
+            record_failed_login(user.username, ip_address)
             return Response(
                 {"detail": "Invalid two-factor authentication code."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        clear_failed_logins(user.email, ip_address)
+        clear_failed_logins(user.username, ip_address)
         request.session.pop(PENDING_2FA_SESSION_KEY, None)
         login(request, user)
         return Response({"status": "authenticated", "user": UserMeSerializer(user).data})
@@ -403,7 +403,7 @@ class StaffUserViewSet(viewsets.ModelViewSet):
             action="user.created",
             entity_type="User",
             entity_id=created.id,
-            after_data={"email": created.email, "role": created.role, "is_active": created.is_active},
+            after_data={"username": created.username, "role": created.role, "is_active": created.is_active},
         )
 
     def perform_update(self, serializer):
@@ -420,7 +420,7 @@ class StaffUserViewSet(viewsets.ModelViewSet):
             entity_id=updated.id,
             before_data=before,
             after_data={
-                "staff": updated.email,
+                "staff": updated.username,
                 "role": updated.role,
                 "is_active": updated.is_active,
                 "full_name": updated.full_name,
@@ -462,7 +462,7 @@ class StaffUserViewSet(viewsets.ModelViewSet):
             entity_id=target_user.id,
             before_data={"memberships": [{k: str(v) for k, v in row.items()} for row in before]},
             after_data={
-                "staff": target_user.email,
+                "staff": target_user.username,
                 "memberships": [{k: str(v) for k, v in row.items()} for row in after],
             },
         )
@@ -506,7 +506,7 @@ class StaffUserViewSet(viewsets.ModelViewSet):
             business_unit_id=unit_id,
             before_data={"max_discount_bps": before_bps},
             after_data={
-                "staff": target_user.email,
+                "staff": target_user.username,
                 "max_discount_bps": membership.max_discount_bps,
             },
         )

@@ -21,9 +21,9 @@ def _hash_identifier(prefix: str, value: str) -> str:
     return f"{prefix}:{digest}"
 
 
-def is_login_locked(email: str, ip_address: str) -> tuple[bool, int]:
+def is_login_locked(username: str, ip_address: str) -> tuple[bool, int]:
     now = timezone.now()
-    keys = [_hash_identifier("email", email)]
+    keys = [_hash_identifier("username", username)]
     if ip_address:
         keys.append(_hash_identifier("ip", ip_address))
     locked = (
@@ -37,11 +37,11 @@ def is_login_locked(email: str, ip_address: str) -> tuple[bool, int]:
     return False, 0
 
 
-def record_failed_login(email: str, ip_address: str) -> None:
+def record_failed_login(username: str, ip_address: str) -> None:
     now = timezone.now()
     max_attempts = getattr(settings, "LOGIN_MAX_FAILED_ATTEMPTS", 5)
     lock_minutes = getattr(settings, "LOGIN_LOCKOUT_MINUTES", 15)
-    keys = [_hash_identifier("email", email)]
+    keys = [_hash_identifier("username", username)]
     if ip_address:
         keys.append(_hash_identifier("ip", ip_address))
     with transaction.atomic():
@@ -56,8 +56,8 @@ def record_failed_login(email: str, ip_address: str) -> None:
             attempt.save(update_fields=["failed_count", "locked_until", "updated_at"])
 
 
-def clear_failed_logins(email: str, ip_address: str) -> None:
-    keys = [_hash_identifier("email", email)]
+def clear_failed_logins(username: str, ip_address: str) -> None:
+    keys = [_hash_identifier("username", username)]
     if ip_address:
         keys.append(_hash_identifier("ip", ip_address))
     LoginAttempt.objects.filter(identifier__in=keys).delete()
@@ -68,7 +68,7 @@ def generate_totp_setup(user: User) -> tuple[str, str, str]:
     user.pending_totp_secret = secret
     user.save(update_fields=["pending_totp_secret", "updated_at"])
     totp = pyotp.TOTP(secret)
-    uri = totp.provisioning_uri(name=user.email, issuer_name="Kwargana Biz Enterprise")
+    uri = totp.provisioning_uri(name=user.username, issuer_name="Kwargana Biz Enterprise")
     img = qrcode.make(uri)
     buf = io.BytesIO()
     img.save(buf)

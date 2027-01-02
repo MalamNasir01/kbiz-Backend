@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
@@ -37,6 +39,7 @@ class UserMeSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             "id",
+            "username",
             "email",
             "full_name",
             "phone_e164",
@@ -51,9 +54,18 @@ class UserMeSerializer(serializers.ModelSerializer):
 
 
 class LoginRequestSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    username = serializers.CharField(max_length=254)
     password = serializers.CharField(write_only=True)
     totp_code = serializers.CharField(required=False, allow_blank=True)
+
+    def to_internal_value(self, data):
+        # A POS still showing its saved older page sends "email" until it is refreshed
+        if "username" not in data and "email" in data:
+            data = {**data.dict(), "username": data["email"]} if hasattr(data, "dict") else {
+                **data,
+                "username": data["email"],
+            }
+        return super().to_internal_value(data)
 
 
 class LoginResponseSerializer(serializers.Serializer):
@@ -96,12 +108,30 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
 
 class StaffUserCreateSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(min_length=3, max_length=254)
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
     password = serializers.CharField(write_only=True)
 
     class Meta:
         model = User
-        fields = ["id", "email", "full_name", "phone_e164", "role", "password", "is_active"]
+        fields = ["id", "username", "email", "full_name", "phone_e164", "role", "password", "is_active"]
         read_only_fields = ["id"]
+
+    def validate_username(self, value: str) -> str:
+        value = value.lower()
+        if not re.fullmatch(r"[a-z0-9._@+-]+", value):
+            raise serializers.ValidationError(
+                "Use letters and numbers only, with no spaces. Dots and dashes are fine."
+            )
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError("That username is already taken.")
+        return value
+
+    def validate_email(self, value: str) -> str:
+        value = value.lower()
+        if value and User.objects.filter(email=value).exists():
+            raise serializers.ValidationError("That email is already in use.")
+        return value
 
     def validate_password(self, value: str) -> str:
         validate_password(value)

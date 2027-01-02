@@ -79,7 +79,7 @@ def _evaluate_low_stock_latch(variant: ProductVariant, balance: StockBalance) ->
                     user__is_active=True,
                 ).values_list("user__email", flat=True)
             )
-            recipients = sorted(set(owner_emails + manager_emails))
+            recipients = sorted({e for e in owner_emails + manager_emails if e})
 
             alert = LowStockAlert.objects.create(
                 business_unit_id=variant.business_unit_id,

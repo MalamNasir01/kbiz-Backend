@@ -46,23 +46,23 @@ def test_create_owner_cli_one_time_only():
     out = StringIO()
     call_command(
         "create_owner",
-        "--email",
-        "owner@kwargana.test",
+        "--username",
+        "Owner",
         "--full-name",
         "Alhaji Owner",
         "--password",
         "StrongPass!2026",
         stdout=out,
     )
-    owner = User.objects.get(email="owner@kwargana.test")
+    owner = User.objects.get(username="owner", email="")
     assert owner.role == UserRole.OWNER
     assert AuditLog.objects.filter(action="owner.bootstrapped", entity_id=str(owner.id)).exists()
 
     with pytest.raises(CommandError, match="already exists"):
         call_command(
             "create_owner",
-            "--email",
-            "owner2@kwargana.test",
+            "--username",
+            "owner2",
             "--full-name",
             "Second Owner",
             "--password",
